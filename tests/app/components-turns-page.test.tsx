@@ -90,4 +90,31 @@ describe("turn boundary editor timezone", () => {
     await act(async () => renderer.unmount());
   });
 
+  it("renames at the heading with direct save, cancellation and escape", async () => {
+    const book = logbook();
+    const onMutate = vi.fn(async () => {});
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<TurnsPage logbook={book} now={0} threshold={0.1} onSheets={vi.fn()} onSheet={vi.fn()} onMutate={onMutate} />); });
+    const root = renderer.root;
+    const button = (text: string) => root.findAllByType("button").find(node => node.children.includes(text))!;
+    await act(async () => button("turns.rename").props.onClick());
+    expect(root.findAllByProps({ className: "info-card turn-editor" })).toHaveLength(0);
+    const nameInput = () => root.findByProps({ "aria-label": "turns.name" });
+    expect(nameInput().parent!.type).toBe("h2");
+    expect(nameInput().props.autoFocus).toBe(true);
+    await act(async () => nameInput().props.onChange({ target: { value: "Discard me" } }));
+    await act(async () => button("turns.cancel").props.onClick());
+    expect(onMutate).not.toHaveBeenCalled();
+    expect(root.findAllByProps({ className: "turn-name-editor" })).toHaveLength(0);
+    await act(async () => button("turns.rename").props.onClick());
+    await act(async () => root.findByType("form").props.onKeyDown({ key: "Escape", preventDefault() {} }));
+    expect(root.findAllByProps({ className: "turn-name-editor" })).toHaveLength(0);
+    await act(async () => button("turns.rename").props.onClick());
+    await act(async () => nameInput().props.onChange({ target: { value: "Coastal week" } }));
+    await act(async () => root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    expect(onMutate).toHaveBeenCalledExactlyOnceWith({ action: "rename", turnId: book.turnState!.turns[0].id, name: "Coastal week", automatic: false });
+    expect(root.findAllByProps({ className: "turn-name-editor" })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
 });

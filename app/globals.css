@@ -2523,3 +2523,7 @@ img.entity-image--preview {
 .turn-split-choices input[type=radio] { flex-shrink: 0; margin-top: .25rem; }
 .turn-choice-detail { display: block; margin-top: .25rem; }
 .turn-custom-split { padding-top: .75rem; }
+
+.turn-name-editor h2 { margin-top: 0; }
+.turn-name-editor h2 input { width: 100%; min-width: 0; font: inherit; }
+.turn-name-editor label { display: flex; align-items: center; gap: .5rem; }
