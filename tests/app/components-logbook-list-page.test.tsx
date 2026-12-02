@@ -2,6 +2,8 @@ import { DateTimeFormatProvider } from "../../app/lib/DateTimeFormatProvider";
 import { createElement, type ComponentProps } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SheetTurnMarkers } from "../../app/components/logbook/SheetTurnMarkers";
+import { emptyTurnState } from "../../app/models/turn";
 import { LogbookListPage } from "../../app/components/logbook/pages/LogbookListPage";
 import { LogSheetsMapView } from "../../app/components/logbook/OpenSeaMapView";
 import { ListPagination } from "../../app/components/logbook/SortableList";
@@ -57,6 +59,30 @@ describe("logsheet date filter", () => {
     return renderer.root.findAllByProps({ className: "table-title-button" }).map((button) => button.findByProps({ className: "table-vessel" }).children.at(-1));
   }
 
+  it("adds a marker column only for turns and preserves filtering and sorting", async () => {
+    await render();
+    expect(renderer.root.findAllByType(SheetTurnMarkers)).toHaveLength(0);
+    const originalHeaderCount = renderer.root.findByType("thead").findAllByType("th").length;
+    const props = renderer.root.findByType(LogbookListPage).props as ComponentProps<typeof LogbookListPage>;
+    const onTurnFilterChange = vi.fn();
+    await act(async () => renderer.update(<LogbookListPage {...props} onTurnFilterChange={onTurnFilterChange}
+      logbook={{ ...props.logbook, sheets: [sheet("shared", "2026-05-01T00:00:00+02:00", "2026-05-02T00:00:00+02:00")],
+        turnState: { ...emptyTurnState(), turns: [
+          { id: "early", name: "Early", nameMode: "manual", anchor: "", start: "2026-04-30T22:00:00Z", end: "2026-05-01T00:00:00Z" },
+          { id: "late", name: "Late", nameMode: "manual", anchor: "", start: "2026-05-01T00:00:00Z", end: "2026-05-01T22:00:00Z" },
+        ] } }} />));
+    expect(renderer.root.findByType("thead").findAllByType("th")).toHaveLength(originalHeaderCount + 1);
+    const marker = renderer.root.findByType(SheetTurnMarkers);
+    expect(marker.props.markers.map((part: { id: string }) => part.id)).toEqual(["early", "late"]);
+    expect(marker.props.descending).toBe(true);
+    await act(async () => marker.props.onSelect("late"));
+    expect(onTurnFilterChange).toHaveBeenCalledWith("late");
+    expect(renderer.root.findByType(ListPagination).props.list.page).toBe(1);
+    await act(async () => renderer.root.findByType(ListPagination).props.list.setSortKey("startDate"));
+    expect(renderer.root.findByType(SheetTurnMarkers).props.descending).toBe(false);
+    expect(tableIds()).toEqual(["shared"]);
+  });
+
   it.each([['en', 'Draft', 'Locked'], ['de', 'Entwurf', 'Gesperrt'], ['fr', 'Brouillon', 'Verrouillé'], ['it', 'Bozza', 'Bloccato']])("searches the displayed status in %s", async (locale, draft, locked) => {
     language.locale = locale;
     sheets[0].status = "Locked";
@@ -80,7 +106,7 @@ describe("logsheet date filter", () => {
     await changeDate(1, "2026-05-20");
     const expected = ["spanning", "start-boundary", "end-boundary", "draft", "other-boat"];
     expect(mapIds()).toEqual(expected);
-    expect(tableIds()).toEqual(expected);
+    expect(tableIds()).toEqual(["end-boundary", "draft", "other-boat", "start-boundary", "spanning"]);
     expect(renderer.root.findByType(ListPagination).props.list.page).toBe(1);
     await act(async () => renderer.root.findAllByType("button").find((button) => button.children.includes("logbooks.allTime"))!.props.onClick());
     expect(mapIds()).toHaveLength(8);
@@ -224,6 +250,21 @@ describe("logsheet date filter", () => {
     expect(from().props["aria-invalid"]).toBe(true);
     await act(async () => from().props.onChange({ currentTarget: { value: "" } }));
     expect(mapIds()).toHaveLength(8);
+  });
+
+  it("defaults to newest sailing time first, keeping undated sheets last", async () => {
+    await render();
+    expect(tableIds()).toEqual(["end-boundary", "after", "draft", "other-boat", "start-boundary"]);
+    const list = renderer.root.findByType(ListPagination).props.list;
+    expect(list.sort).toEqual({key:"startDate",direction:"descending"});
+    await act(async()=>list.setPage(2));
+    expect(tableIds()).toEqual(["before","spanning","undated"]);
+  });
+
+  it("keeps sailing dates searchable when sorting by their timestamps", async () => {
+    await render();
+    await act(async()=>renderer.root.findByProps({type:"search"}).props.onChange({target:{value:"2026-05-01"}}));
+    expect(tableIds()).toEqual(["before", "spanning"]);
   });
 
   it("captures the complete sorted navigation sequence and restores overview pagination", async () => {

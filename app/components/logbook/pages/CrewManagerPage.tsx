@@ -1,3 +1,6 @@
+import { describeTurns, sheetInterval, turnTime } from "../../../domain/logbook/turns";
+import { turnSheetTime } from "../../../domain/logbook/turn-timezone";
+import { emptyTurnState } from "../../../models/turn";
 import { SaveButton } from "../SaveButton";
 import { useEditorRequest } from "../use-editor-request";
 import { PreferenceDateInput } from "../PreferenceDateInput";
@@ -47,6 +50,23 @@ export function CrewManagerPage(props: CrewManagerPageProps) {
     { key: "address", value: (person: PersistedLogbook["crewMembers"][number]) => person.address },
     { key: "certificate", value: (person: PersistedLogbook["crewMembers"][number]) => person.certificate },
   ], []);
+  const turns = useMemo(() => describeTurns(logbook.sheets, logbook.turnState ?? emptyTurnState(), undefined, props.motionStationaryThresholdNm), [logbook.sheets, logbook.turnState, props.motionStationaryThresholdNm]);
+  const selectedAssignments = crewAssignments.find((entry) => entry.member.id === crewForm.id)?.sheets ?? [];
+  const participatingTurns = turns
+    .filter((turn) => turn.crewIds.includes(crewForm.id))
+    .slice()
+    .sort((a, b) => turnTime(a.start) - turnTime(b.start));
+  const undatedAssignments = selectedAssignments.filter(({ sheet }) => !sheetInterval(sheet));
+  const renderSheet = ({ sheet, isSkipper, start = sheet.route.departed, end = sheet.route.arrived }: CrewAssignment["sheets"][number] & { start?: string; end?: string }) => (
+    <li key={sheet.id}>
+      <strong>
+        {isSkipper ? `⭐ ${t("crew.skipper")} · ` : `${t("crew.label")} · `}
+        {sheet.title}
+      </strong>
+      <small>{formatDateRange(sheetListDate(start), sheetListDate(end, true))}</small>
+    </li>
+  );
+  const counts = (id: string) => `${t("crew.logSheets")}: ${logbook.sheets.filter(sheet => sheet.crew.some(member => member.id === id)).length} · ${t("turns.shared")}: ${turns.filter(turn => turn.crewIds.includes(id)).length}`;
   const list = useSortableList(logbook.crewMembers, columns, props.defaultPageSize as number, "name");
 
   return (
@@ -85,7 +105,7 @@ export function CrewManagerPage(props: CrewManagerPageProps) {
                       {person.isPrimary ? "⭐ " : ""}
                       {person.name}
                     </strong>
-                    <small>{person.role || t("crew.member")}</small>
+                    <small>{person.role || t("crew.member")}</small><small>{counts(person.id)}</small>
                   </span>
                 </button>
               </li>
@@ -237,22 +257,29 @@ export function CrewManagerPage(props: CrewManagerPageProps) {
               {crewForm.image ? <small>{crewForm.image.width} × {crewForm.image.height} · {crewForm.image.mimeType}</small> : null}
             </div>
             <article className="info-card wide-field">
-              <h3>{t("crew.logSheets")}</h3>
-              <ul className="stack-list">
-                {(
-                  crewAssignments.find(
-                    (entry) => entry.member.id === crewForm.id,
-                  )?.sheets ?? []
-                ).map(({ sheet, isSkipper }) => (
-                  <li key={sheet.id}>
-                    <strong>
-                      {isSkipper ? `⭐ ${t("crew.skipper")} · ` : `${t("crew.label")} · `}
-                      {sheet.title}
-                    </strong>
-                    <small>{formatDateRange(sheetListDate(sheet.route.departed), sheetListDate(sheet.route.arrived, true))}</small>
-                  </li>
-                ))}
-              </ul>
+              <h3>{t("turns.shared")}</h3><p>{counts(crewForm.id)}</p>
+              {participatingTurns.length === 0 && <p className="empty-state">{t("turns.empty")}</p>}
+              {participatingTurns.map((turn) => {
+                const participatingPortions = turn.portions.filter((portion) => portion.crewIds.includes(crewForm.id));
+                const sheets = participatingPortions.flatMap((portion) => {
+                  const sheet = logbook.sheets.find((candidate) => candidate.id === portion.sheetId);
+                  return sheet ? [{ sheet, isSkipper: selectedAssignments.find((assignment) => assignment.sheet.id === sheet.id)?.isSkipper ?? false, start: turnSheetTime([sheet], portion.start), end: turnSheetTime([sheet], portion.end, "end") }] : [];
+                }).sort((a, b) => (sheetInterval(a.sheet)?.start ?? 0) - (sheetInterval(b.sheet)?.start ?? 0) || a.sheet.id.localeCompare(b.sheet.id));
+                return (
+                  <details key={turn.id}>
+                    <summary>
+                      <strong>{turn.name || t("turns.unnamed")}</strong>
+                      {" · "}{formatDateRange(sheetListDate(turnSheetTime(logbook.sheets, turn.start)), sheetListDate(turnSheetTime(logbook.sheets, turn.through, "end"), true))}
+                      {" · "}{sheets.length} {t("crew.logSheets")}
+                    </summary>
+                    <ul className="stack-list">{sheets.map(renderSheet)}</ul>
+                  </details>
+                );
+              })}
+              {undatedAssignments.length > 0 && <>
+                <p>{t("crew.unassignedSheets")}</p>
+                <ul className="stack-list">{undatedAssignments.map(renderSheet)}</ul>
+              </>}
             </article>
             <div className="inline-edit-actions">
               <SaveButton saveKey="crew" type="submit">{t("crew.save")}</SaveButton>
