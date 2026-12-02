@@ -229,76 +229,110 @@ export function turnSuggestions(
       const range = sheetInterval(sheet);
       return range ? [{ sheet, ...range }] : [];
     })
-    .sort((a, b) => a.start - b.start);
-  const suggestions: TurnSuggestion[] = [];
+    .sort((a, b) => a.start - b.start || a.sheet.id.localeCompare(b.sheet.id));
+  const candidates = new Map<number, TurnSuggestion>();
+  const reasonOrder = ["crew", "boat", "gap"] as const;
   const add = (
     at: number,
     sheetId: string,
-    before: string[],
-    after: string[],
+    reasons: TurnSuggestion["reasons"],
+    before: string[] = [],
+    after: string[] = [],
   ) => {
-    const leaving = before.filter((id) => !after.includes(id)).sort(),
-      joining = after.filter((id) => !before.includes(id)).sort();
-    if (
-      !before.length ||
-      !after.length ||
-      !leaving.length ||
-      !joining.length ||
-      Math.max(leaving.length / before.length, joining.length / after.length) <
-        0.5
-    )
-      return;
-    const key = JSON.stringify([stamp(at), sheetId, leaving, joining]);
-    if (!state?.turns.some((turn) => turnTime(turn.start) === at))
-      suggestions.push({ key, at: stamp(at), sheetId, leaving, joining });
+    const leaving = before.filter((id) => !after.includes(id)),
+      joining = after.filter((id) => !before.includes(id));
+    const actual = reasons.filter(
+      (reason) => reason !== "crew" || leaving.length || joining.length,
+    );
+    if (!actual.length || state?.turns.some(
+      (turn) => turnTime(turn.start) === at || (turn.end && turnTime(turn.end) === at),
+    )) return;
+    const existing = candidates.get(at);
+    const candidate: TurnSuggestion = {
+      at: stamp(at),
+      sheetId: existing && existing.sheetId.localeCompare(sheetId) < 0
+        ? existing.sheetId : sheetId,
+      reasons: reasonOrder.filter((reason) =>
+        actual.includes(reason) || existing?.reasons.includes(reason)),
+      leaving: [...new Set([...existing?.leaving ?? [], ...leaving])].sort(),
+      joining: [...new Set([...existing?.joining ?? [], ...joining])].sort(),
+      key: "",
+    };
+    candidate.key = JSON.stringify([
+      candidate.at, candidate.sheetId, candidate.reasons, candidate.leaving, candidate.joining,
+    ]);
+    candidates.set(at, candidate);
   };
+  const endDate = (record: (typeof records)[number]) => (
+    [record.sheet.route.arrived, ...record.sheet.lines.map((line) => line.time),
+      record.sheet.route.departed].find((value) => turnTime(value) === record.end)
+      ?? stamp(record.end)
+  ).slice(0, 10);
+  let coveredUntil = records[0]?.end ?? -Infinity;
+  let coveredDate = records.length ? endDate(records[0]) : "";
+  // Retain the furthest coverage per boat so nested/duplicate sheets do not
+  // manufacture roster departures followed by arrivals on the next sheet.
+  const rosterPrior = new Map<string, (typeof records)[number]>();
   records.forEach((record, index) => {
     const prior = records[index - 1];
-    if (prior && prior.sheet.boatId === record.sheet.boatId)
-      add(
-        record.start,
-        record.sheet.id,
-        prior.sheet.crew.map((member) => member.id),
-        record.sheet.crew.map((member) => member.id),
-      );
-    const events = [
-      ...new Set(
-        record.sheet.crew
-          .flatMap((member) => [
-            turnTime(member.embarkationDateTime),
-            turnTime(member.disembarkationDateTime),
-          ])
-          .filter((at) => at > record.start && at < record.end),
-      ),
-    ].sort((a, b) => a - b);
-    for (const at of events) {
-      const aboard = (time: number) =>
-        record.sheet.crew
-          .filter((member) => {
-            const start = turnTime(member.embarkationDateTime),
-              end = turnTime(member.disembarkationDateTime);
-            return (
-              time >= (Number.isFinite(start) ? start : record.start) &&
-              time < (Number.isFinite(end) ? end : record.end)
-            );
-          })
-          .map((member) => member.id);
-      // Allow handovers with a short pause between departures and arrivals.
-      const next =
-        events.find(
-          (event) =>
-            event >= at &&
-            aboard(event).some((id) => !aboard(at - 1).includes(id)),
-        ) ?? at;
-      if (next - at <= 3 * 3600000)
-        add(next, record.sheet.id, aboard(at - 1), aboard(next));
+    if (prior) {
+      const boatChanged = prior.sheet.boatId !== record.sheet.boatId;
+      const gap = record.start > coveredUntil &&
+        Date.parse((record.sheet.route.departed || stamp(record.start)).slice(0, 10)) -
+          Date.parse(coveredDate) >= 2 * 86400000;
+      add(record.start, record.sheet.id, [
+        ...(boatChanged ? ["boat" as const] : []),
+        ...(gap ? ["gap" as const] : []),
+      ]);
+      if (boatChanged || record.end > coveredUntil) {
+        coveredUntil = record.end;
+        coveredDate = endDate(record);
+      }
+      const roster = boatChanged ? prior : rosterPrior.get(record.sheet.boatId);
+      if (roster && (boatChanged || roster.end <= record.start))
+        add(record.start, record.sheet.id, ["crew"],
+          aboard(roster, roster.end, true), aboard(record, record.start));
+    }
+    const previous = rosterPrior.get(record.sheet.boatId);
+    if (!previous || record.end > previous.end)
+      rosterPrior.set(record.sheet.boatId, record);
+    const events = [...new Set(record.sheet.crew.flatMap((member) => [
+      turnTime(member.embarkationDateTime), turnTime(member.disembarkationDateTime),
+    ]).filter((at) => at > record.start && at < record.end))].sort((a, b) => a - b);
+    for (let i = 0; i < events.length; i++) {
+      const at = events[i];
+      const before = aboard(record, at - 1);
+      let endIndex = i;
+      const after = aboard(record, at);
+      // Group a departure-only event with the next arrival within a short harbor pause,
+      // consuming the intervening events so the arrival is offered only once.
+      if (
+        before.some((id) => !after.includes(id)) &&
+        !after.some((id) => !before.includes(id))
+      ) {
+        const next = events.findIndex((event, index) => index > i &&
+          event - at <= 3 * 3600000 &&
+          aboard(record, event).some((id) => !aboard(record, event - 1).includes(id)));
+        if (next >= 0) endIndex = next;
+      }
+      add(events[endIndex], record.sheet.id, ["crew"], before,
+        aboard(record, events[endIndex]));
+      i = endIndex;
     }
   });
-  return [
-    ...new Map(
-      suggestions.map((suggestion) => [suggestion.key, suggestion]),
-    ).values(),
-  ];
+  return [...candidates.entries()].sort(([a], [b]) => a - b).map(([, value]) => value);
+
+  function aboard(record: (typeof records)[number], time: number, beforeEnd = false) {
+    return record.sheet.crew.filter((member) => {
+      const start = turnTime(member.embarkationDateTime),
+        end = turnTime(member.disembarkationDateTime);
+      const from = Number.isFinite(start) ? start : record.start;
+      const point = record.start === record.end;
+      return (beforeEnd && !point ? time > from : time >= from) &&
+        (beforeEnd || point ? time <= (Number.isFinite(end) ? end : record.end)
+          : time < (Number.isFinite(end) ? end : record.end));
+    }).map((member) => member.id);
+  }
 }
 export function sheetFingerprint(
   sheet: LogSheet,

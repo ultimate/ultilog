@@ -111,6 +111,12 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
     .click();
   await expect(page.locator(".turn-editor .turn-suggestion")).toHaveCount(1);
   await expect(page.locator(".turn-editor .turn-suggestion")).toContainText("15:35");
+  await expect(page.locator(".turn-editor .turn-suggestion")).toContainText("UTC+02:00");
+  await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await page.getByRole("radio", { name: /Crew change: suggested split/ }).check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-07-12T15:35");
   await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(0);
   await page.locator('input[type="datetime-local"]').fill("2026-07-12T15:36");
   await page
@@ -451,4 +457,55 @@ test("shows an ongoing turn before arrival and expires it without another save",
   expect(
     (await (await page.request.get("/api/logbook/turns")).json()).turns,
   ).toEqual(state.turns);
+});
+
+test("split chooser offers crew, boat and gap boundaries with visible timezones", async ({ page }) => {
+  await seed(page);
+  const book = await (await page.request.get("/api/logbook")).json();
+  const first = book.sheets[0];
+  const otherBoat = { ...sampleBoats[0], id: "other-boat", name: "Other yacht" };
+  const laterSheet = (id: string, day: string) => {
+    const departed = `2026-07-${day}T08:00:00+02:00`;
+    const arrived = `2026-07-${day}T18:00:00+02:00`;
+    return { ...first, id, title: id, revision: undefined, boatId: otherBoat.id,
+      route: { from: "Port", to: "Port", departed, arrived }, lines: [],
+      crew: [{ ...first.crew[0], embarkationDateTime: departed, disembarkationDateTime: arrived }] };
+  };
+  const payload = { boats: [...sampleBoats, otherBoat], crewMembers: book.crewMembers,
+    sheets: [first, laterSheet("Boat change day", "13"), laterSheet("After gap", "16")] };
+  const imported = await page.request.put("/api/logbook/import", { headers, data: payload });
+  expect(imported.ok(), await imported.text()).toBe(true);
+  let state = await (await page.request.get("/api/logbook/turns")).json();
+  expect(state.turns).toHaveLength(3);
+  while (state.turns.length > 1) {
+    const merged = await page.request.put("/api/logbook/turns", { headers, data: { revision: state.revision,
+      operation: { action: "merge", turnId: state.turns[0].id, nextId: state.turns[1].id, name: "Combined" } } });
+    expect(merged.ok()).toBe(true);
+    state = await merged.json();
+  }
+  await page.reload();
+  const originalState = state;
+  await page.getByRole("button", { name: "Split at date and time", exact: true }).click();
+  await expect(page.getByRole("radio", { name: /Crew change: suggested split/ })).toHaveCount(2);
+  const boat = page.getByRole("radio", { name: /Boat change/ });
+  const gap = page.getByRole("radio", { name: /Gap between logsheets/ });
+  await expect(boat).toHaveCount(1);
+  await expect(gap).toHaveCount(1);
+  await expect(page.locator(".turn-suggestion")).toHaveCount(3);
+  for (const choice of await page.locator(".turn-suggestion").all()) await expect(choice).toContainText("UTC+02:00");
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await gap.check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-07-16T08:00");
+  await page.getByRole("button", { name: "Change selection", exact: true }).click();
+  await expect(gap).toBeChecked();
+  await boat.check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-07-13T08:00");
+  await page.getByRole("button", { name: "Preview changes", exact: true }).click();
+  const preview = page.locator('.turn-editor [aria-live="polite"] > p');
+  await expect(preview).toHaveCount(2);
+  for (const result of await preview.all()) await expect(result).toContainText("UTC+02:00");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(await (await page.request.get("/api/logbook/turns")).json()).toEqual(originalState);
 });
