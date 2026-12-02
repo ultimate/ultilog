@@ -95,14 +95,15 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
   await seed(page);
   await expect(page.locator(".turn-suggestion")).toHaveCount(0);
   await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(page.locator(".turn-name-editor h2 input")).toBeFocused();
+  await expect(page.locator(".turn-editor")).toHaveCount(0);
+  await page.getByLabel("Turn name", { exact: true }).fill("Discard this draft");
+  await page.getByLabel("Turn name", { exact: true }).press("Escape");
+  await expect(page.getByRole("button", { name: "Respocean - Kroatien", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByLabel("Turn name", { exact: true }).fill("My Croatia week");
-  await page
-    .getByRole("button", { name: "Preview changes", exact: true })
-    .last()
-    .click();
-  await page
-    .getByRole("button", { name: "Apply changes", exact: true })
-    .click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "My Croatia week", exact: true }),
   ).toBeVisible();
@@ -264,26 +265,16 @@ test("unnamed and suggested names survive reload on a mobile viewport", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByLabel("Turn name", { exact: true }).fill("");
-  await page
-    .getByRole("button", { name: "Preview changes", exact: true })
-    .last()
-    .click();
-  await page
-    .getByRole("button", { name: "Apply changes", exact: true })
-    .click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Unnamed turn", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByRole("checkbox", { name: "Use suggested name" }).check();
-  await page
-    .getByRole("button", { name: "Preview changes", exact: true })
-    .last()
-    .click();
-  await page
-    .getByRole("button", { name: "Apply changes", exact: true })
-    .click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Respocean - Kroatien", exact: true }),
   ).toBeVisible();

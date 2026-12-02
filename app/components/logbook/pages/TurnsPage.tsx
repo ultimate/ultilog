@@ -73,7 +73,7 @@ export function TurnsPage({
   const [choosingSplit, setChoosingSplit] = useState(false);
   const [splitChoice, setSplitChoice] = useState<string | null>(null);
   const editor = useRef<HTMLElement>(null);
-  const isEditing = operation !== null;
+  const isEditing = operation !== null && operation.action !== "rename";
   useEffect(() => {
     if (isEditing)
       editor.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -169,6 +169,32 @@ export function TurnsPage({
                 data-turn-id={turn.id}
                 aria-labelledby={`turn-heading-${turn.id}`}
               >
+                {operation?.action === "rename" && operation.turnId === turn.id ? (
+                  <form className="turn-name-editor" onSubmit={(event) => {
+                    event.preventDefault();
+                    void save();
+                  }} onKeyDown={(event) => {
+                    if (event.key === "Escape" && !saving) {
+                      event.preventDefault();
+                      setOperation(null);
+                    }
+                  }}>
+                    <h2 id={`turn-heading-${turn.id}`}>
+                      <input aria-label={t("turns.name")} autoFocus maxLength={200} disabled={saving} value={operation.name}
+                        onChange={(event) => setOperation({ ...operation, name: event.target.value, automatic: false })} />
+                    </h2>
+                    <label>
+                      <input type="checkbox" disabled={saving} checked={Boolean(operation.automatic)}
+                        onChange={(event) => setOperation({ ...operation, automatic: event.target.checked })} />
+                      {t("turns.suggested")}
+                    </label>
+                    {error && <p role="alert">{error}</p>}
+                    <div className="turn-actions">
+                      <button className="primary-action" type="submit" disabled={saving}>{t("common.save")}</button>
+                      <button className="edit-chip" type="button" disabled={saving} onClick={() => setOperation(null)}>{t("turns.cancel")}</button>
+                    </div>
+                  </form>
+                ) : (
                 <h2 id={`turn-heading-${turn.id}`}>
                   <button
                     type="button"
@@ -183,6 +209,7 @@ export function TurnsPage({
                     </span>
                   </button>
                 </h2>
+                )}
                 <p>
                   {localDateTime(turn.start)} — {t("turns.through")}{" "}
                   {localDateTime(turn.through, "end")}{" "}
@@ -385,7 +412,7 @@ export function TurnsPage({
             );
           })}
       </div>
-      {operation && (
+      {operation && operation.action !== "rename" && (
         <section
           ref={editor}
           className="info-card turn-editor"
@@ -439,8 +466,7 @@ export function TurnsPage({
               else setPreview(true);
             }}
           >
-            {(operation.action === "rename" ||
-              operation.action === "merge") && (
+            {operation.action === "merge" && (
               <>
                 <label>
                   {t("turns.name")}
@@ -573,8 +599,7 @@ export function TurnsPage({
                           )
                         : operation.action === "split" ||
                             operation.action === "merge" ||
-                            operation.action === "boundary" ||
-                            operation.action === "rename"
+                            operation.action === "boundary"
                           ? turn.id === operation.turnId ||
                             (operation.action === "boundary" &&
                               turn.id ===
