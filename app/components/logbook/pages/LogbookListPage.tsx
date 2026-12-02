@@ -1,9 +1,11 @@
 import { turnPortions, filteredTurnPortions, sheetInterval } from "../../../domain/logbook/turns";
+import { turnSheetTime } from "../../../domain/logbook/turn-timezone";
 import { emptyTurnState } from "../../../models/turn";
 import { formatEngineHours } from "../../../lib/log-input";
 import { DateFilterInput } from "../DateFilterInput";
 import { ModalLayer } from "../ModalLayer";
 import { Fragment } from "react";
+import { SheetTurnMarkers } from "../SheetTurnMarkers";
 import { modulePath } from "../persistence";
 import { formatLogSheetDuration } from "../../../domain/logbook/sheet-metrics";
 import { EntityImage } from "../EntityImage";
@@ -145,6 +147,11 @@ export function LogbookListPage({
     { key: "motorHours", value: (row: SheetListRow) => row.summary.motorHours },
   ], [t]);
   const list = useSortableList(rows, columns, defaultPageSize, "startDate", overviewState ?? {query:"",sort:{key:"startDate",direction:"descending"},page:1,pageSize:defaultPageSize});
+  const hasTurnMarkers = list.pageItems.some(({ sheet }) => (portionsBySheet.get(sheet.id)?.length ?? 0) > 0);
+  const visibleCountsByTurn = new Map<string, number>();
+  for (const { sheet } of list.processedItems) for (const part of portionsBySheet.get(sheet.id) ?? []) {
+    visibleCountsByTurn.set(part.turnId, (visibleCountsByTurn.get(part.turnId) ?? 0) + 1);
+  }
   const totals = list.pageItems.reduce((sum, { summary }) => ({
     sailMiles: sum.sailMiles + summary.sailMiles,
     motorMiles: sum.motorMiles + summary.motorMiles,
@@ -340,6 +347,7 @@ export function LogbookListPage({
             <table className="logbook-table">
               <thead>
                 <tr>
+                  {hasTurnMarkers && <th aria-label={t("nav.turns")} />}
                   {header("entry", t("logbooks.entry"))}
                   {header("startDate", t("logbooks.startDate"))}
                   {header("endDate", t("logbooks.endDate"))}
@@ -356,28 +364,34 @@ export function LogbookListPage({
               <tbody>
                 {list.pageItems.map(({ sheet, boat, summary: sheetSummary }, rowIndex) => {
                   const portions = portionsBySheet.get(sheet.id) ?? [];
-                  const firstId = portions[0]?.turnId;
-                  const turnIndex = logbook.turnState?.turns.findIndex(turn => turn.id === firstId) ?? -1;
+                  const descending = list.sort.key === "startDate" && list.sort.direction === "descending";
+                  const firstId = (descending ? portions.at(-1) : portions[0])?.turnId;
                   const previous = list.pageItems[rowIndex-1]?.sheet;
-                  const previousId = previous ? portionsBySheet.get(previous.id)?.[0]?.turnId : undefined;
+                  const previousPortions = previous ? portionsBySheet.get(previous.id) ?? [] : [];
+                  const previousId = (descending ? previousPortions[0] : previousPortions.at(-1))?.turnId;
                   const groupStart = firstId !== previousId || rowIndex === 0;
-                  const groupClass = firstId ? ` turn-row turn-color-${turnIndex % 2}${groupStart ? " turn-group-start" : ""}` : "";
+                  const groupClass = firstId && groupStart ? " turn-group-start" : "";
                   return (
                     <Fragment key={sheet.id}>
                     <tr className={`logbook-sheet-title${groupClass}`} onMouseEnter={() => setHighlightedRouteId(sheet.id)} onMouseLeave={() => setHighlightedRouteId(null)}>
+                      {hasTurnMarkers && <SheetTurnMarkers markers={portions.map(part => {
+                        const turn = logbook.turnState?.turns.find(turn => turn.id === part.turnId);
+                        const name = turn?.name || t("turns.unnamed");
+                        return {
+                          id: part.turnId, name,
+                          colorIndex: Math.max(0, logbook.turnState?.turns.findIndex(turn => turn.id === part.turnId) ?? 0),
+                          description: `${name} · ${turn ? formatDate(turnSheetTime(logbook.sheets, turn.start)) : ""}${turn?.end ? `–${formatDate(turnSheetTime(logbook.sheets, turn.end, "end"))}` : ""} · ${t("turns.visible")}: ${visibleCountsByTurn.get(part.turnId) ?? 0}/${sheetCountsByTurn.get(part.turnId) ?? 0}${part.partial ? ` · ${t("turns.partial")}` : ""}`,
+                        };
+                      })} descending={descending}
+                        onSelect={id => { onTurnFilterChange?.(id); list.setPage(1); }} />}
                       <td rowSpan={2} className="logbook-sheet-image-cell">
                         <div className="logbook-sheet-images">
                           <EntityImage image={sheet.image} entityType="sheet" alt="" variant="thumb" className="logbook-sheet-thumbnail" />
                           {boat?.image?.data && <EntityImage image={boat.image} entityType="boat" alt={boat.name} variant="thumb" className="logbook-boat-badge" />}
                         </div>
                       </td>
-                      <td colSpan={9}>{(groupStart || portions.length > 1) && <div className="turn-row-labels">{portions.map(part => {
-                        const turn = logbook.turnState?.turns.find(turn => turn.id === part.turnId);
-                        const total = sheetCountsByTurn.get(part.turnId) ?? 0;
-                        const visible = list.processedItems.filter(row => portionsBySheet.get(row.sheet.id)?.some(portion => portion.turnId === part.turnId)).length;
-                        return <button key={part.turnId} type="button" className="edit-chip" onClick={() => { onTurnFilterChange?.(part.turnId); list.setPage(1); }}>{turn?.name || t("turns.unnamed")} · {formatDate(turn?.start)} · {t("turns.visible")}: {visible}/{total}{part.partial && ` · ${t("turns.partial")}`}</button>;
-                      })}</div>}
-                      {turnFilterId && filteredTurnPortions(sheet,logbook.turnState ?? emptyTurnState(),fromDate,toDate,threshold).filter(part => part.turnId === turnFilterId && part.partial).map(part => <small key={part.turnId}>{formatDateTime(part.start)}–{formatDateTime(part.end)} UTC · {t("turns.partial")}{(part.estimated || part.estimatedCrew) && ` · ${t("turns.estimated")}`}</small>)}
+                      <td colSpan={9}>
+                      {turnFilterId && filteredTurnPortions(sheet,logbook.turnState ?? emptyTurnState(),fromDate,toDate,threshold).filter(part => part.turnId === turnFilterId && part.partial).map(part => <small key={part.turnId}>{formatDateTime(turnSheetTime([sheet], part.start))}–{formatDateTime(turnSheetTime([sheet], part.end, "end"))} · {t("turns.partial")}{(part.estimated || part.estimatedCrew) && ` · ${t("turns.estimated")}`}</small>)}
                       <a className="table-title-button" href={modulePath("details", sheet.id)}
                         onClick={(event) => { if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); openSheet(sheet); } }}><span className="table-vessel">{sheet.title}</span></a>
                         <span className="logbook-sheet-route">({sheet.route.from} → {sheet.route.to})</span>
@@ -417,7 +431,7 @@ export function LogbookListPage({
                 })}
               </tbody>
               <tfoot><tr>
-                <th colSpan={4} scope="row">{t("logbooks.pageTotals")}</th>
+                <th colSpan={hasTurnMarkers ? 5 : 4} scope="row">{t("logbooks.pageTotals")}</th>
                 <td className="logbook-metric-cell">{formatMiles(totals.sailMiles)} nm</td><td className="logbook-metric-cell">{formatMiles(totals.motorMiles)} nm</td><td className="logbook-metric-cell">{formatMiles(totals.totalMiles)} nm</td>
                 <td className="logbook-metric-cell">{formatLogSheetDuration(totals.durationMinutes)}</td><td className="logbook-metric-cell">{formatLogSheetDuration(totals.motionDurationMinutes)}</td>
                 <td className="logbook-metric-cell">{formatEngineHours(totals.motorHours)}</td><td />

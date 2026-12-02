@@ -2,6 +2,8 @@ import { DateTimeFormatProvider } from "../../app/lib/DateTimeFormatProvider";
 import { createElement, type ComponentProps } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SheetTurnMarkers } from "../../app/components/logbook/SheetTurnMarkers";
+import { emptyTurnState } from "../../app/models/turn";
 import { LogbookListPage } from "../../app/components/logbook/pages/LogbookListPage";
 import { LogSheetsMapView } from "../../app/components/logbook/OpenSeaMapView";
 import { ListPagination } from "../../app/components/logbook/SortableList";
@@ -56,6 +58,30 @@ describe("logsheet date filter", () => {
   function tableIds() {
     return renderer.root.findAllByProps({ className: "table-title-button" }).map((button) => button.findByProps({ className: "table-vessel" }).children.at(-1));
   }
+
+  it("adds a marker column only for turns and preserves filtering and sorting", async () => {
+    await render();
+    expect(renderer.root.findAllByType(SheetTurnMarkers)).toHaveLength(0);
+    const originalHeaderCount = renderer.root.findByType("thead").findAllByType("th").length;
+    const props = renderer.root.findByType(LogbookListPage).props as ComponentProps<typeof LogbookListPage>;
+    const onTurnFilterChange = vi.fn();
+    await act(async () => renderer.update(<LogbookListPage {...props} onTurnFilterChange={onTurnFilterChange}
+      logbook={{ ...props.logbook, sheets: [sheet("shared", "2026-05-01T00:00:00+02:00", "2026-05-02T00:00:00+02:00")],
+        turnState: { ...emptyTurnState(), turns: [
+          { id: "early", name: "Early", nameMode: "manual", anchor: "", start: "2026-04-30T22:00:00Z", end: "2026-05-01T00:00:00Z" },
+          { id: "late", name: "Late", nameMode: "manual", anchor: "", start: "2026-05-01T00:00:00Z", end: "2026-05-01T22:00:00Z" },
+        ] } }} />));
+    expect(renderer.root.findByType("thead").findAllByType("th")).toHaveLength(originalHeaderCount + 1);
+    const marker = renderer.root.findByType(SheetTurnMarkers);
+    expect(marker.props.markers.map((part: { id: string }) => part.id)).toEqual(["early", "late"]);
+    expect(marker.props.descending).toBe(true);
+    await act(async () => marker.props.onSelect("late"));
+    expect(onTurnFilterChange).toHaveBeenCalledWith("late");
+    expect(renderer.root.findByType(ListPagination).props.list.page).toBe(1);
+    await act(async () => renderer.root.findByType(ListPagination).props.list.setSortKey("startDate"));
+    expect(renderer.root.findByType(SheetTurnMarkers).props.descending).toBe(false);
+    expect(tableIds()).toEqual(["shared"]);
+  });
 
   it.each([['en', 'Draft', 'Locked'], ['de', 'Entwurf', 'Gesperrt'], ['fr', 'Brouillon', 'Verrouillé'], ['it', 'Bozza', 'Bloccato']])("searches the displayed status in %s", async (locale, draft, locked) => {
     language.locale = locale;

@@ -2200,6 +2200,7 @@ export function LogbookApp({
               setCrewForm={setCrewForm}
               crewAssignments={crewAssignments}
               logbook={logbook}
+              motionStationaryThresholdNm={preferences.motionStationaryThresholdNm}
               defaultPageSize={preferences.defaultPageSize}
             />
           )}

@@ -118,6 +118,10 @@ export function reconcileTurns(
   previous: TurnState = emptyTurnState(),
   createId = () => crypto.randomUUID(),
 ): TurnState {
+  // Older exports may contain dismissed suggestions. Suggestions are now derived
+  // only while choosing a split; discard that obsolete persisted preference.
+  previous = { ...previous };
+  Reflect.deleteProperty(previous, "dismissed");
   const records = sheets
     .flatMap((sheet) => {
       const range = sheetInterval(sheet);
@@ -218,7 +222,7 @@ export function reconcileTurns(
 }
 export function turnSuggestions(
   sheets: LogSheet[],
-  state: TurnState,
+  state?: TurnState,
 ): TurnSuggestion[] {
   const records = sheets
     .flatMap((sheet) => {
@@ -245,10 +249,7 @@ export function turnSuggestions(
     )
       return;
     const key = JSON.stringify([stamp(at), sheetId, leaving, joining]);
-    if (
-      !state.dismissed.includes(key) &&
-      !state.turns.some((turn) => turnTime(turn.start) === at)
-    )
+    if (!state?.turns.some((turn) => turnTime(turn.start) === at))
       suggestions.push({ key, at: stamp(at), sheetId, leaving, joining });
   };
   records.forEach((record, index) => {
@@ -623,10 +624,6 @@ export function applyTurnAction(
     );
     turn!.name = checkName(action.name);
     turn!.nameMode = action.automatic ? "automatic" : "manual";
-  } else if (action.action === "dismiss") {
-    if (!turnSuggestions(sheets, state).some((item) => item.key === action.key))
-      invalid("Suggestion no longer exists.");
-    next.dismissed.push(action.key);
   } else if (action.action === "correct") {
     const sheet = sheets.find((sheet) => sheet.id === action.sheetId);
     if (!sheet) invalid("Sheet no longer exists.");

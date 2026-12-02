@@ -1,3 +1,4 @@
+import { turnSheetTime } from "../../../domain/logbook/turn-timezone";
 import { describeTurns } from "../../../domain/logbook/turns";
 import { emptyTurnState, type TurnState } from "../../../models/turn";
 import { useI18n } from "../../../lib/i18n";
@@ -11,5 +12,5 @@ export function DashboardPage({ stats, onboardingChecklist, sheets, boats = [], 
   const { t } = useI18n(); const { formatDate } = useDateTimeFormat();
   const turns = describeTurns([...sheets],turnState ?? emptyTurnState(),now ?? 0);
   const latest = turns.at(-1);
-  return <><DashboardPanel stats={stats} onboardingChecklist={onboardingChecklist} /><section className="info-card turn-dashboard"><h2>{t("nav.turns")}: {turns.length}</h2>{latest && <><button type="button" className="edit-chip" onClick={() => onOpenTurns?.(latest.id)}>{latest.name || t("turns.unnamed")}</button><p>{formatDate(latest.start)} — {t("turns.through")} {formatDate(latest.through)} {latest.ongoing && <span className="status-pill turn-ongoing">{t("turns.ongoing")}</span>} · {latest.totals.totalMiles.toFixed(1)} nm</p></>}<button type="button" className="edit-chip" onClick={() => onOpenTurns?.()}>{t("turns.all")}</button></section><DashboardComplianceProgress sheets={sheets} boats={boats} language={language} onOpenCompliance={onOpenCompliance} /></>;
+  return <><DashboardPanel stats={stats} onboardingChecklist={onboardingChecklist} /><section className="info-card turn-dashboard"><h2>{t("nav.turns")}: {turns.length}</h2>{latest && <><button type="button" className="edit-chip" onClick={() => onOpenTurns?.(latest.id)}>{latest.name || t("turns.unnamed")}</button><p>{formatDate(turnSheetTime(sheets, latest.start))} — {t("turns.through")} {formatDate(turnSheetTime(sheets, latest.through, "end"))} {latest.ongoing && <span className="status-pill turn-ongoing">{t("turns.ongoing")}</span>} · {latest.totals.totalMiles.toFixed(1)} nm</p></>}<button type="button" className="edit-chip" onClick={() => onOpenTurns?.()}>{t("turns.all")}</button></section><DashboardComplianceProgress sheets={sheets} boats={boats} language={language} onOpenCompliance={onOpenCompliance} /></>;
 }

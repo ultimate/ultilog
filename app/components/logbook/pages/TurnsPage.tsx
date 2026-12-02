@@ -1,3 +1,4 @@
+import { turnLocalTime, turnSheetOffset, turnSheetTime } from "../../../domain/logbook/turn-timezone";
 import { useState, useEffect, useRef } from "react";
 import type { PersistedLogbook } from "../../../models/logbook";
 import { emptyTurnState, type TurnAction } from "../../../models/turn";
@@ -32,6 +33,7 @@ export function TurnsPage({
 }) {
   const { t } = useI18n();
   const { formatDateTime } = useDateTimeFormat();
+  const localDateTime = (at: string, edge: "start" | "end" = "start") => formatDateTime(turnSheetTime(logbook.sheets, at, edge));
   const state = logbook.turnState ?? emptyTurnState();
   const descriptions = describeTurns(logbook.sheets, state, now, threshold);
   const [expanded, setExpanded] = useState<Set<string>>(
@@ -64,6 +66,7 @@ export function TurnsPage({
     });
   }
   const [operation, setOperation] = useState<TurnAction | null>(null);
+  const [editOffset, setEditOffset] = useState("+00:00");
   const editor = useRef<HTMLElement>(null);
   const isEditing = operation !== null;
   useEffect(() => {
@@ -73,8 +76,9 @@ export function TurnsPage({
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const suggestions = turnSuggestions(logbook.sheets, state);
   const begin = (action: TurnAction) => {
+    if (action.action === "split" || action.action === "boundary")
+      setEditOffset(turnSheetOffset(logbook.sheets, action.at));
     setOperation(action);
     setPreview(false);
     setError("");
@@ -107,6 +111,7 @@ export function TurnsPage({
       setSaving(false);
     }
   }
+  const splitTurn = operation?.action === "split" ? descriptions.find((turn) => turn.id === operation.turnId) : undefined;
   let proposed: ReturnType<typeof describeTurns> | undefined;
   let previewError = "";
   if (preview && operation) {
@@ -164,8 +169,8 @@ export function TurnsPage({
                   </button>
                 </h2>
                 <p>
-                  {formatDateTime(turn.start)} — {t("turns.through")}{" "}
-                  {formatDateTime(turn.through)}{" "}
+                  {localDateTime(turn.start)} — {t("turns.through")}{" "}
+                  {localDateTime(turn.through, "end")}{" "}
                   {turn.ongoing && (
                     <span className="status-pill turn-ongoing">
                       {t("turns.ongoing")}
@@ -303,8 +308,8 @@ export function TurnsPage({
                               {sheet.title}
                             </button>
                             <small>
-                              {formatDateTime(part.start)} —{" "}
-                              {formatDateTime(part.end)} ·{" "}
+                              {formatDateTime(turnSheetTime([sheet], part.start))} —{" "}
+                              {formatDateTime(turnSheetTime([sheet], part.end, "end"))} ·{" "}
                               {formatMiles(part.totalMiles)} nm{" "}
                               {part.partial && ` · ${t("turns.partial")}`}
                             </small>
@@ -361,45 +366,6 @@ export function TurnsPage({
                     </ul>
                   </div>
                 )}
-                {suggestions
-                  .filter(
-                    (suggestion) =>
-                      turnTime(suggestion.at) > turnTime(turn.start) &&
-                      (!turn.end ||
-                        turnTime(suggestion.at) < turnTime(turn.end)),
-                  )
-                  .map((suggestion) => (
-                    <div className="turn-suggestion" key={suggestion.key}>
-                      <strong>{t("turns.suggestion")}</strong>
-                      <p>{formatDateTime(suggestion.at)}</p>
-                      <p>
-                        {t("turns.leaving")}: {crewNames(suggestion.leaving)} ·{" "}
-                        {t("turns.joining")}: {crewNames(suggestion.joining)}
-                      </p>
-                      <button
-                        className="edit-chip"
-                        type="button"
-                        onClick={() =>
-                          begin({
-                            action: "split",
-                            turnId: turn.id,
-                            at: suggestion.at,
-                          })
-                        }
-                      >
-                        {t("turns.preview")}
-                      </button>
-                      <button
-                        className="edit-chip"
-                        type="button"
-                        onClick={() =>
-                          begin({ action: "dismiss", key: suggestion.key })
-                        }
-                      >
-                        {t("turns.dismiss")}
-                      </button>
-                    </div>
-                  ))}
               </article>
             );
           })}
@@ -410,6 +376,41 @@ export function TurnsPage({
           className="info-card turn-editor"
           aria-label={t("turns.preview")}
         >
+          {splitTurn && (
+            <>
+              {turnSuggestions(logbook.sheets, state)
+                .filter(
+                  (suggestion) =>
+                    turnTime(suggestion.at) > turnTime(splitTurn.start) &&
+                    (!splitTurn.end ||
+                      turnTime(suggestion.at) < turnTime(splitTurn.end)),
+                )
+                .map((suggestion) => (
+                  <div className="turn-suggestion" key={suggestion.key}>
+                    <strong>{t("turns.suggestion")}</strong>
+                    <p>{localDateTime(suggestion.at)}</p>
+                    <p>
+                      {t("turns.leaving")}: {crewNames(suggestion.leaving)} ·{" "}
+                      {t("turns.joining")}: {crewNames(suggestion.joining)}
+                    </p>
+                    <button
+                      className="edit-chip"
+                      type="button"
+                      onClick={() => {
+                        begin({
+                          action: "split",
+                          turnId: splitTurn.id,
+                          at: suggestion.at,
+                        });
+                        setPreview(true);
+                      }}
+                    >
+                      {t("turns.preview")}
+                    </button>
+                  </div>
+                ))}
+            </>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -454,16 +455,16 @@ export function TurnsPage({
             {(operation.action === "split" ||
               operation.action === "boundary") && (
               <label>
-                {t("turns.timezone")}
+                {t("turns.timezone")} (UTC{editOffset})
                 <input
                   required
                   type="datetime-local"
-                  value={operation.at.slice(0, 16)}
+                  value={turnLocalTime(operation.at, editOffset).slice(0, 16)}
                   onChange={(event) => {
                     if (event.target.value)
                       setOperation({
                         ...operation,
-                        at: event.target.value + ":00Z",
+                        at: new Date(event.target.value + ":00" + editOffset).toISOString(),
                       });
                     setPreview(false);
                   }}
@@ -562,14 +563,14 @@ export function TurnsPage({
                                   ) - 1
                                 ]?.id) ||
                             (operation.action === "split" &&
-                              turn.start === operation.at)
+                              turnTime(turn.start) === turnTime(operation.at))
                           : true,
                     )
                     .map((turn) => (
                       <p key={turn.id}>
                         {turn.name || t("turns.unnamed")} ·{" "}
-                        {formatDateTime(turn.start)} —{" "}
-                        {formatDateTime(turn.through)} · {turn.portions.length}{" "}
+                        {localDateTime(turn.start)} —{" "}
+                        {localDateTime(turn.through, "end")} · {turn.portions.length}{" "}
                         {t("crew.logSheets")} · {crewNames(turn.crewIds)} ·{" "}
                         {formatMiles(turn.totals.totalMiles)} nm ·{" "}
                         {formatLogSheetDuration(turn.totals.durationMinutes)}

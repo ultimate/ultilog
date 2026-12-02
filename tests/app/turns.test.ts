@@ -198,17 +198,15 @@ describe("owner-defined turns", () => {
       ),
     ).toBe(420);
   });
-  it("suggests actual changeover times, without splitting automatically; supports dismissal", () => {
+  it("suggests actual changeover times, without splitting automatically or persisting suggestions", () => {
     const { base, initial } = changeover("15:35");
     const suggestions = turnSuggestions([base], initial);
     expect(initial.turns).toHaveLength(1);
     expect(suggestions).toHaveLength(1);
     expect(suggestions[0].at).toContain("15:35");
-    const state = applyTurnAction([base], initial, {
-      action: "dismiss",
-      key: suggestions[0].key,
-    });
-    expect(turnSuggestions([base], state)).toEqual([]);
+    expect(initial).not.toHaveProperty("dismissed");
+    expect(reconcileTurns([base], { ...initial, dismissed: [suggestions[0].key] } as typeof initial)).not.toHaveProperty("dismissed");
+    expect(turnSuggestions([base], initial)).toEqual(suggestions);
   });
   it("does not suggest a boundary when one crew member leaves without a replacement", () => {
     const s = sheet(12, {

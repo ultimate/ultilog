@@ -2482,9 +2482,7 @@ img.entity-image--preview {
 .turns-page { width: 100%; padding: 1rem; }
 .turn-cards { display: grid; gap: 1rem; }
 .turn-card { padding: 1rem; min-width: 0; }
-.turn-actions, .turn-row-labels { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
-.turn-row > td:first-child { border-left: 4px solid #438caa; }
-.turn-color-1 > td:first-child { border-left-color: #a9854b; }
+.turn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
 .turn-group-start > td { border-top: 10px solid var(--background, transparent); }
 .turn-totals { display: flex; flex-wrap: wrap; gap: 1rem; }
 .turn-totals dd { margin: .25rem 0; }
@@ -2496,7 +2494,7 @@ img.entity-image--preview {
 .turn-filter select { max-width: 100%; }
 .turn-suggestion { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: .75rem; }
 .turn-dashboard { padding: 1rem; margin: 1rem 0; }
-@media (max-width: 640px) { .turn-actions > button { width: 100%; } .turn-row-labels button { white-space: normal; text-align: left; } }
+@media (max-width: 640px) { .turn-actions > button { width: 100%; } }
 
 .turn-actions > button, .turn-suggestion > button { min-height: 2.5rem !important; }
 .turn-actions > button:disabled { cursor: not-allowed; opacity: .45; }
@@ -2509,3 +2507,13 @@ img.entity-image--preview {
 .turn-ongoing { border: 1px solid var(--primary); background: var(--surface-accent); color: var(--primary-dark); font-weight: 800; }
 .turns-page button:focus-visible, .sheet-turn-markers button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .turn-details { margin-top: 1rem; }
+
+/* A marker spans the title and metrics rows without influencing their height. */
+.logbook-table .sheet-turn-marker-cell { position: relative; width: 2rem; min-width: 2rem; padding: 0; vertical-align: top; }
+.sheet-turn-marker-rail { position: absolute; top: 0; left: 0; width: 100%; }
+.sheet-turn-marker { position: absolute; left: 0; width: 100%; min-height: 0; padding: 0; border: 0; border-left: 4px solid #438caa; border-radius: 0; background: transparent; color: inherit; pointer-events: none; overflow: hidden; }
+.sheet-turn-marker.turn-color-1 { border-left-color: #a9854b; }
+.sheet-turn-group-label { position: absolute; left: 4px; width: calc(100% - 4px); min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: inherit; cursor: pointer; overflow: hidden; z-index: 1; }
+.sheet-turn-group-label > span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
+.sheet-turn-group-label:hover, .sheet-turn-group-label:focus-visible { background: var(--surface-hover, #438caa20); }
+.sheet-turn-group-label:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
