@@ -32,8 +32,15 @@ describe("turn boundary editor timezone", () => {
       renderer = create(<TurnsPage logbook={book} now={0} threshold={0.1} onSheets={vi.fn()} onSheet={vi.fn()} onMutate={onMutate} />);
     });
     const root = renderer.root;
+    const displayedTimes = root.findAllByType("p").flatMap(node => node.children).filter(child => typeof child === "string").join(" ");
+    expect(displayedTimes).toContain("UTC+02:00");
+    expect(displayedTimes).toContain("UTC+03:00");
     const button = (text: string) => root.findAllByType("button").find((node) => node.children.includes(text))!;
     await act(async () => { button(action === "split" ? "turns.split" : "turns.boundary").props.onClick(); });
+    if (action === "split") {
+      await act(async () => root.findByProps({ type: "radio", value: "custom" }).props.onChange());
+      await act(async () => root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    }
     const input = () => root.findByProps({ type: "datetime-local" });
     expect(input().props.value).toBe("2026-07-12T12:00");
     await act(async () => { input().props.onChange({ target: { value: "2026-07-12T15:00" } }); });
@@ -47,4 +54,40 @@ describe("turn boundary editor timezone", () => {
     expect(onMutate).toHaveBeenCalledWith(expect.objectContaining({ action, at: "2026-07-12T13:30:00.000Z" }));
     await act(async () => renderer.unmount());
   });
+  it("offers crew, boat and gap candidates before entering a time and retains the selection", async () => {
+    const book = logbook();
+    book.sheets[0].crew = [{ ...structuredClone(sampleLogSheets[0].crew[0]), id: "leaving", name: "Departing crew", embarkationDateTime: "2026-07-12T08:00:00+02:00", disembarkationDateTime: "2026-07-12T10:00:00+02:00" }];
+    book.sheets.push({ ...structuredClone(book.sheets[1]), id: "third", boatId: "other-boat", route: { from: "", to: "", departed: "2026-07-15T15:00:00+03:00", arrived: "2026-07-15T18:00:00+03:00" } });
+    const detected = reconcileTurns(book.sheets);
+    book.turnState = applyTurnAction(book.sheets, detected, { action: "merge", turnId: detected.turns[0].id, nextId: detected.turns[1].id, name: "Combined" });
+    const onMutate = vi.fn(async () => {});
+    let renderer!: ReactTestRenderer;
+    await act(async () => { renderer = create(<TurnsPage logbook={book} now={0} threshold={0.1} onSheets={vi.fn()} onSheet={vi.fn()} onMutate={onMutate} />); });
+    const root = renderer.root;
+    const button = (text: string) => root.findAllByType("button").find((node) => node.children.includes(text))!;
+    await act(async () => button("turns.split").props.onClick());
+    expect(root.findAllByProps({ type: "datetime-local" })).toHaveLength(0);
+    expect(button("turns.continue").props.disabled).toBe(true);
+    const choices = root.findAllByProps({ type: "radio" });
+    expect(choices.length).toBeGreaterThanOrEqual(3);
+    const boatChoice = choices.find((node) => node.props.value !== "custom" && JSON.stringify(node.parent!.findByType("strong").children).includes("turns.boatChange"));
+    expect(boatChoice).toBeDefined();
+    expect(JSON.stringify(boatChoice!.parent!.findByType("strong").children)).toContain("turns.gap");
+    const selectedKey = boatChoice!.props.value;
+    await act(async () => boatChoice!.props.onChange());
+    await act(async () => root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    expect(root.findByProps({ type: "datetime-local" }).props.value).toBe("2026-07-15T15:00");
+    expect(root.findByProps({ type: "datetime-local" }).parent!.children.join("")).toContain("UTC+03:00");
+    await act(async () => root.findByType("form").props.onSubmit({ preventDefault() {} }));
+    expect(root.findByProps({ "aria-live": "polite" }).findAllByType("p")).toHaveLength(2);
+    expect(root.findByProps({ "aria-live": "polite" }).findAllByType("p").some(node => node.children.some(child => typeof child === "string" && child.includes("UTC+03:00")))).toBe(true);
+    expect(onMutate).not.toHaveBeenCalled();
+    await act(async () => button("turns.changeChoice").props.onClick());
+    expect(root.findAllByProps({ type: "radio" }).find(node => node.props.value === selectedKey)?.props.checked).toBe(true);
+    await act(async () => button("turns.cancel").props.onClick());
+    expect(root.findAllByProps({ className: "info-card turn-editor" })).toHaveLength(0);
+    expect(onMutate).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
 });

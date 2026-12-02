@@ -31,6 +31,7 @@ export type TurnState = {
   corrections: TurnCorrection[];
 };
 export type TurnSuggestion = {
+  reasons: ("crew" | "boat" | "gap")[];
   key: string;
   at: string;
   sheetId: string;

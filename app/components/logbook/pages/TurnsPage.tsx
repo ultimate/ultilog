@@ -33,7 +33,10 @@ export function TurnsPage({
 }) {
   const { t } = useI18n();
   const { formatDateTime } = useDateTimeFormat();
-  const localDateTime = (at: string, edge: "start" | "end" = "start") => formatDateTime(turnSheetTime(logbook.sheets, at, edge));
+  const localDateTime = (at: string, edge: "start" | "end" = "start", sheets = logbook.sheets) => {
+    const local = turnSheetTime(sheets, at, edge);
+    return `${formatDateTime(local)} (UTC${local.slice(-6)})`;
+  };
   const state = logbook.turnState ?? emptyTurnState();
   const descriptions = describeTurns(logbook.sheets, state, now, threshold);
   const [expanded, setExpanded] = useState<Set<string>>(
@@ -67,6 +70,8 @@ export function TurnsPage({
   }
   const [operation, setOperation] = useState<TurnAction | null>(null);
   const [editOffset, setEditOffset] = useState("+00:00");
+  const [choosingSplit, setChoosingSplit] = useState(false);
+  const [splitChoice, setSplitChoice] = useState<string | null>(null);
   const editor = useRef<HTMLElement>(null);
   const isEditing = operation !== null;
   useEffect(() => {
@@ -77,6 +82,8 @@ export function TurnsPage({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const begin = (action: TurnAction) => {
+    setChoosingSplit(action.action === "split");
+    setSplitChoice(null);
     if (action.action === "split" || action.action === "boundary")
       setEditOffset(turnSheetOffset(logbook.sheets, action.at));
     setOperation(action);
@@ -112,6 +119,14 @@ export function TurnsPage({
     }
   }
   const splitTurn = operation?.action === "split" ? descriptions.find((turn) => turn.id === operation.turnId) : undefined;
+  const splitSuggestions = splitTurn ? turnSuggestions(logbook.sheets, state).filter((suggestion) =>
+    turnTime(suggestion.at) > turnTime(splitTurn.start) && turnTime(suggestion.at) < turnTime(splitTurn.through),
+  ) : [];
+  const selectedSplitSuggestion = splitSuggestions.find((item) => item.key === splitChoice);
+  const canContinueSplit = splitChoice === "custom" || Boolean(selectedSplitSuggestion);
+  const suggestionReason = (reason: "crew" | "boat" | "gap") => t(
+    reason === "crew" ? "turns.suggestion" : reason === "boat" ? "turns.boatChange" : "turns.gap",
+  );
   let proposed: ReturnType<typeof describeTurns> | undefined;
   let previewError = "";
   if (preview && operation) {
@@ -308,8 +323,8 @@ export function TurnsPage({
                               {sheet.title}
                             </button>
                             <small>
-                              {formatDateTime(turnSheetTime([sheet], part.start))} —{" "}
-                              {formatDateTime(turnSheetTime([sheet], part.end, "end"))} ·{" "}
+                              {localDateTime(part.start, "start", [sheet])} —{" "}
+                              {localDateTime(part.end, "end", [sheet])} ·{" "}
                               {formatMiles(part.totalMiles)} nm{" "}
                               {part.partial && ` · ${t("turns.partial")}`}
                             </small>
@@ -376,41 +391,47 @@ export function TurnsPage({
           className="info-card turn-editor"
           aria-label={t("turns.preview")}
         >
-          {splitTurn && (
-            <>
-              {turnSuggestions(logbook.sheets, state)
-                .filter(
-                  (suggestion) =>
-                    turnTime(suggestion.at) > turnTime(splitTurn.start) &&
-                    (!splitTurn.end ||
-                      turnTime(suggestion.at) < turnTime(splitTurn.end)),
-                )
-                .map((suggestion) => (
-                  <div className="turn-suggestion" key={suggestion.key}>
-                    <strong>{t("turns.suggestion")}</strong>
-                    <p>{localDateTime(suggestion.at)}</p>
-                    <p>
-                      {t("turns.leaving")}: {crewNames(suggestion.leaving)} ·{" "}
-                      {t("turns.joining")}: {crewNames(suggestion.joining)}
-                    </p>
-                    <button
-                      className="edit-chip"
-                      type="button"
-                      onClick={() => {
-                        begin({
-                          action: "split",
-                          turnId: splitTurn.id,
-                          at: suggestion.at,
-                        });
-                        setPreview(true);
-                      }}
-                    >
-                      {t("turns.preview")}
-                    </button>
-                  </div>
-                ))}
-            </>
-          )}
+          {choosingSplit && operation.action === "split" ? (
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              if (!canContinueSplit) return;
+              const at = selectedSplitSuggestion?.at ?? operation.at;
+              setOperation({ ...operation, at });
+              setEditOffset(turnSheetOffset(logbook.sheets, at));
+              setChoosingSplit(false);
+              setPreview(false);
+            }}>
+              <fieldset className="turn-split-choices">
+                <legend>{t("turns.splitChoices")}</legend>
+                {!splitSuggestions.length && <p>{t("turns.noSuggestions")}</p>}
+                {splitSuggestions.map((suggestion) => {
+                  const sheet = logbook.sheets.find((sheet) => sheet.id === suggestion.sheetId);
+                  return <label className="turn-suggestion" key={suggestion.key}>
+                    <input type="radio" name="split-boundary" value={suggestion.key}
+                      checked={splitChoice === suggestion.key} onChange={() => setSplitChoice(suggestion.key)} />
+                    <span>
+                      <strong>{suggestion.reasons.map(suggestionReason).join(" · ")}</strong>
+                      <span className="turn-choice-detail">{localDateTime(suggestion.at)}</span>
+                      <span className="turn-choice-detail">{sheet?.title}</span>
+                      {suggestion.leaving.length > 0 && <span className="turn-choice-detail">{t("turns.leaving")}: {crewNames(suggestion.leaving)}</span>}
+                      {suggestion.joining.length > 0 && <span className="turn-choice-detail">{t("turns.joining")}: {crewNames(suggestion.joining)}</span>}
+                    </span>
+                  </label>;
+                })}
+                <label className="turn-custom-split">
+                  <input type="radio" name="split-boundary" value="custom"
+                    checked={splitChoice === "custom"} onChange={() => setSplitChoice("custom")} />
+                  {t("turns.customSplit")}
+                </label>
+              </fieldset>
+              <div className="turn-actions">
+                <button className="primary-action" type="submit" disabled={!canContinueSplit}>{t("turns.continue")}</button>
+                <button className="edit-chip" type="button" onClick={() => setOperation(null)}>{t("turns.cancel")}</button>
+              </div>
+            </form>
+          ) : (<>
+            {operation.action === "split" && <button className="edit-chip" type="button" disabled={saving}
+              onClick={() => { setChoosingSplit(true); setPreview(false); }}>{t("turns.changeChoice")}</button>}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -598,6 +619,7 @@ export function TurnsPage({
               </button>
             </div>
           </form>
+          </>)}
         </section>
       )}
     </section>

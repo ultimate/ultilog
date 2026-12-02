@@ -2517,3 +2517,9 @@ img.entity-image--preview {
 .sheet-turn-group-label > span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
 .sheet-turn-group-label:hover, .sheet-turn-group-label:focus-visible { background: var(--surface-hover, #438caa20); }
 .sheet-turn-group-label:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+
+.turn-split-choices { margin: 0; padding: 1rem; }
+.turn-split-choices > label { align-items: flex-start; flex-wrap: nowrap; cursor: pointer; }
+.turn-split-choices input[type=radio] { flex-shrink: 0; margin-top: .25rem; }
+.turn-choice-detail { display: block; margin-top: .25rem; }
+.turn-custom-split { padding-top: .75rem; }

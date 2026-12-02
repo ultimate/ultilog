@@ -208,11 +208,13 @@ describe("owner-defined turns", () => {
     expect(reconcileTurns([base], { ...initial, dismissed: [suggestions[0].key] } as typeof initial)).not.toHaveProperty("dismissed");
     expect(turnSuggestions([base], initial)).toEqual(suggestions);
   });
-  it("does not suggest a boundary when one crew member leaves without a replacement", () => {
+  it("suggests a boundary when one crew member leaves without a replacement", () => {
     const s = sheet(12, {
       crew: [crew("skipper"), crew("old", at(12), at(12, "13:10"))],
     });
-    expect(turnSuggestions([s], reconcileTurns([s]))).toEqual([]);
+    expect(turnSuggestions([s], reconcileTurns([s]))).toMatchObject([
+      { at: "2026-07-12T13:10:00.000Z", reasons: ["crew"], leaving: ["old"], joining: [] },
+    ]);
   });
   it("marks interpolated mileage and uncertain crew and preserves totals", () => {
     const { base, initial } = changeover();
@@ -498,4 +500,159 @@ it("only marks the latest started turn ongoing",()=>{
 it("lists a turn's sheet portions chronologically regardless of source order",()=>{
  const sheets=[sheet(14),sheet(12),sheet(13)];const state=reconcileTurns(sheets);
  expect(describeTurns(sheets,state)[0].portions.map(portion=>portion.sheetId)).toEqual(["sheet-12","sheet-13","sheet-14"]);
+});
+
+
+describe("split candidate signals", () => {
+  it.each([1, 5])("offers replacement of %i crew without auto splitting", (count) => {
+    const retained = [crew("a"), crew("b"), crew("c"), crew("d")];
+    const sheets = [sheet(12, { crew: [...retained, ...Array.from({length: count}, (_, i) => crew(`old${i}`))] }),
+      sheet(13, { crew: [...retained, ...Array.from({length: count}, (_, i) => crew(`new${i}`))] })];
+    const state = reconcileTurns(sheets);
+    const snapshot = structuredClone(state);
+    expect(turnSuggestions(sheets, state)).toMatchObject([{ reasons: ["crew"],
+      leaving: Array.from({length: count}, (_, i) => `old${i}`),
+      joining: Array.from({length: count}, (_, i) => `new${i}`) }]);
+    expect(state).toEqual(snapshot);
+    expect(reconcileTurns(sheets, state).turns).toHaveLength(1);
+  });
+  it("offers lone arrivals and empty-roster transitions", () => {
+    const s = sheet(12, { crew: [crew("new", at(12, "14:00"))] });
+    expect(turnSuggestions([s])).toMatchObject([{ reasons: ["crew"], leaving: [], joining: ["new"] }]);
+    expect(turnSuggestions([sheet(), sheet(13, { crew: [crew("new")] })])).toMatchObject([
+      { reasons: ["crew"], leaving: [], joining: ["new"] },
+    ]);
+  });
+  it("keeps a simultaneous handover separate from a later arrival", () => {
+    const s = sheet(12, {
+      crew: [
+        crew("A", "", at(12, "10:00")),
+        crew("B", at(12, "10:00")),
+        crew("C", at(12, "11:00")),
+      ],
+    });
+    expect(turnSuggestions([s], reconcileTurns([s]))).toMatchObject([
+      {
+        at: "2026-07-12T10:00:00.000Z",
+        reasons: ["crew"],
+        leaving: ["A"],
+        joining: ["B"],
+      },
+      {
+        at: "2026-07-12T11:00:00.000Z",
+        reasons: ["crew"],
+        leaving: [],
+        joining: ["C"],
+      },
+    ]);
+  });
+  it("groups a short handover once while retaining distant departures and arrivals", () => {
+    const s = sheet(12, { crew: [crew("old", "", at(12, "10:00")),
+      crew("new", at(12, "11:00")), crew("late", at(12, "17:00"))] });
+    expect(turnSuggestions([s])).toMatchObject([
+      { at: "2026-07-12T11:00:00.000Z", leaving: ["old"], joining: ["new"] },
+      { at: "2026-07-12T17:00:00.000Z", leaving: [], joining: ["late"] },
+    ]);
+    s.crew[1].embarkationDateTime = at(12, "14:00");
+    expect(turnSuggestions([s]).map(item => item.at)).toEqual([
+      "2026-07-12T10:00:00.000Z", "2026-07-12T14:00:00.000Z", "2026-07-12T17:00:00.000Z",
+    ]);
+  });
+  it("combines crew, boat and gap signals in manually merged turns", () => {
+    const sheets = [sheet(12, { crew: [crew("old")] }), sheet(15, { boatId: "other", crew: [crew("new")] })];
+    let state = reconcileTurns(sheets);
+    expect(turnSuggestions(sheets, state)).toEqual([]);
+    state = applyTurnAction(sheets, state, { action: "merge", turnId: state.turns[0].id,
+      nextId: state.turns[1].id, name: "Merged" });
+    expect(turnSuggestions(sheets, state)).toMatchObject([
+      { reasons: ["crew", "boat", "gap"], sheetId: "sheet-15", leaving: ["old"], joining: ["new"] },
+    ]);
+    expect(reconcileTurns(sheets, state).turns).toHaveLength(1);
+  });
+  it.each(["boat", "gap"])("offers a merged %s boundary with unchanged crew", (reason) => {
+    const sheets = [sheet(), reason === "boat" ? sheet(13, { boatId: "other" }) : sheet(14)];
+    let state = reconcileTurns(sheets);
+    state = applyTurnAction(sheets, state, { action: "merge", turnId: state.turns[0].id,
+      nextId: state.turns[1].id, name: "" });
+    expect(turnSuggestions(sheets, state)).toMatchObject([{ reasons: [reason], leaving: [], joining: [] }]);
+  });
+  it("sorts candidates and combines simultaneous signals deterministically", () => {
+    const sheets = [sheet(12, { id: "z", crew: [crew("old", "", at(12, "12:00"))] }),
+      sheet(12, { id: "a", crew: [crew("new", at(12, "12:00"))] }),
+      sheet(13, { crew: [crew("later", at(13, "14:00"))] })];
+    const candidates = turnSuggestions(sheets);
+    expect(turnSuggestions([...sheets].reverse())).toEqual(candidates);
+    expect(candidates[0]).toMatchObject({ sheetId: "a", leaving: ["old"], joining: ["new"] });
+    expect(candidates.map(item => item.at)).toEqual([...candidates.map(item => item.at)].sort());
+  });
+  it("ignores overlapping roster snapshots and calendar days already covered", () => {
+    const long = sheet(12, { route: { from: "", to: "", departed: at(12), arrived: at(17, "18:00") }, crew: [crew("a")] });
+    const sheets = [long, sheet(13, { crew: [crew("b")] }), sheet(18, { crew: [crew("a")] })];
+    expect(turnSuggestions(sheets)).toEqual([]);
+  });
+  it("compares effective rosters rather than everyone ever listed on a sheet", () => {
+    const sheets = [sheet(12, { crew: [crew("a"), crew("old", "", at(12, "12:00"))] }),
+      sheet(13, { crew: [crew("a"), crew("new", at(13, "14:00"))] })];
+    expect(turnSuggestions(sheets).map(item => item.at)).toEqual([
+      "2026-07-12T12:00:00.000Z", "2026-07-13T14:00:00.000Z",
+    ]);
+  });
+});
+
+
+it("does not repeat an earlier departure at an empty next sheet", () => {
+  const first = sheet(12, {
+    route: { from: "", to: "", departed: at(12), arrived: at(12, "14:00") },
+    crew: [crew("old", "", at(12, "10:00"))],
+  });
+  const second = sheet(12, {
+    id: "second",
+    route: { from: "", to: "", departed: at(12, "14:00"), arrived: at(12, "18:00") },
+  });
+  expect(turnSuggestions([first, second])).toMatchObject([
+    { at: "2026-07-12T10:00:00.000Z", leaving: ["old"], joining: [] },
+  ]);
+});
+
+it("offers arrivals exactly at the previous sheet's end", () => {
+  const sheets = [
+    sheet(12, { crew: [crew("A"), crew("B", at(12, "18:00"))] }),
+    sheet(12, {
+      id: "next",
+      route: { from: "", to: "", departed: at(12, "18:00"), arrived: at(12, "20:00") },
+      crew: [crew("A"), crew("B", at(12, "18:00"))],
+    }),
+  ];
+  expect(turnSuggestions(sheets)).toMatchObject([
+    { at: "2026-07-12T18:00:00.000Z", reasons: ["crew"], leaving: [], joining: ["B"] },
+  ]);
+});
+
+it("treats zero-duration sheets as inclusive roster snapshots", () => {
+  const point = sheet(12, {
+    route: { from: "", to: "", departed: at(12), arrived: at(12) },
+    crew: [crew("A"), crew("B", at(12))],
+  });
+  const next = sheet(13, { crew: [crew("A"), crew("B")] });
+  expect(turnSuggestions([point, next])).toEqual([]);
+  const prior = sheet(11, { crew: [crew("A")] });
+  expect(turnSuggestions([prior, point])).toMatchObject([
+    { reasons: ["crew"], leaving: [], joining: ["B"] },
+  ]);
+});
+
+it("uses unrecorded calendar days rather than elapsed hours for gap suggestions", () => {
+  const first = sheet(12, {
+    route: { from: "", to: "", departed: at(12), arrived: at(12, "23:59") },
+  });
+  const next = sheet(14, {
+    route: { from: "", to: "", departed: at(14, "00:01"), arrived: at(14, "18:00") },
+  });
+  expect(turnSuggestions([first, next])).toMatchObject([{ reasons: ["gap"] }]);
+  expect(turnSuggestions([first, sheet(13)])).toEqual([]);
+});
+
+it("excludes an accepted within-sheet split candidate", () => {
+  const { base, split } = changeover();
+  expect(turnSuggestions([base], split)).toEqual([]);
 });
