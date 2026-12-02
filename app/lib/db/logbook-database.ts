@@ -507,7 +507,11 @@ export abstract class LogbookDatabase implements QueryableDatabase {
     const logbook = LogSheetsRepository.toLogbook([], sheets, [], lines);
     const assignments = (await this.query(`select sheet_id, crew_member_id, embarkation_datetime, disembarkation_datetime from sheet_crew_members where sheet_id in (select id from log_sheets where owner_id = ${this.placeholder(1)}) order by sheet_id, crew_member_id`, [ownerId])).rows;
     const sourceVersion = createHash("sha256").update(JSON.stringify([sheets.map(sheet => [sheet.id,sheet.title,sheet.boat_id,sheet.route]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),lines.map(line=>[line.sheet_id,line.id,line.time,line.log_nm,line.sail_miles,line.motor_miles,line.latitude,line.longitude,line.engineHours]),assignments])).digest("hex");
-    if (!imported && previous.sourceVersion === sourceVersion) return previous;
+    if (
+      !imported &&
+      previous.sourceVersion === sourceVersion &&
+      !("dismissed" in previous)
+    ) return previous;
     return this.turns.save(ownerId, {...reconcileTurns(logbook.sheets, imported ?? previous),sourceVersion}, previous);
   }
 

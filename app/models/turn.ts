@@ -28,7 +28,6 @@ export type TurnState = {
   turns: Turn[];
   splits: { at: string; id: string }[];
   merges: { start: string; end: string }[];
-  dismissed: string[];
   corrections: TurnCorrection[];
 };
 export type TurnSuggestion = {
@@ -58,13 +57,11 @@ export type TurnAction =
       name: string;
       automatic?: boolean;
     }
-  | { action: "dismiss"; key: string }
   | { action: "correct"; sheetId: string; portions: TurnAllocation[] };
 export const emptyTurnState = (): TurnState => ({
   revision: 0,
   turns: [],
   splits: [],
   merges: [],
-  dismissed: [],
   corrections: [],
 });

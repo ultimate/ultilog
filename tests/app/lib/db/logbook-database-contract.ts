@@ -59,6 +59,25 @@ export function logbookDatabaseContract(name: string, harness: ContractHarness) 
       } finally { await context.cleanup(); }
     });
 
+    it("discards legacy suggestion dismissals while retaining owner turns", async () => {
+      const context = await setup();
+      try {
+        const db = context.database;
+        await db.upsertLogSheet({ ...sheet([]), route: { from: "", to: "", departed: "2026-07-12T08:00:00+02:00", arrived: "2026-07-12T18:00:00+02:00" } });
+        const initial = (await db.readLogbook()).turnState!;
+        const named = await db.mutateTurns(initial.revision, { action: "rename", turnId: initial.turns[0].id, name: "My turn" });
+        await db.query(`update logbook_turn_state set data = ${db.placeholder(1)} where owner_id = ${db.placeholder(2)}`, [JSON.stringify({ ...named, dismissed: ["obsolete suggestion"] }), context.owner]);
+        const cleaned = (await db.readLogbook()).turnState!;
+        expect(cleaned).not.toHaveProperty("dismissed");
+        expect(cleaned.turns).toEqual(named.turns);
+        expect(cleaned.revision).toBe(named.revision + 1);
+        const stored = await db.query<{data: string}>(`select data from logbook_turn_state where owner_id = ${db.placeholder(1)}`, [context.owner]);
+        expect(JSON.parse(stored.rows[0].data)).not.toHaveProperty("dismissed");
+        await db.writeLogbook({ ...(await db.readLogbook()), turnState: { ...cleaned, dismissed: ["legacy import"] } as typeof cleaned });
+        expect((await db.readLogbook()).turnState).not.toHaveProperty("dismissed");
+      } finally { await context.cleanup(); }
+    });
+
     it("reconciles line date changes atomically and removes empty turns", async () => {
       const context = await setup();
       try {

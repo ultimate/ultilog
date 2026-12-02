@@ -17,7 +17,7 @@ export const PUT = (request: Request) =>
       throw new SyntaxError("A revision and turn operation are required.");
     const operation = body.operation;
     if (
-      !["rename", "split", "boundary", "merge", "dismiss", "correct"].includes(
+      !["rename", "split", "boundary", "merge", "correct"].includes(
         operation.action,
       )
     )
@@ -38,7 +38,6 @@ export const PUT = (request: Request) =>
       (["split", "boundary"].includes(operation.action) &&
         typeof operation.at !== "string") ||
       (operation.action === "merge" && typeof operation.nextId !== "string") ||
-      (operation.action === "dismiss" && typeof operation.key !== "string") ||
       (operation.action === "correct" &&
         (typeof operation.sheetId !== "string" ||
           !Array.isArray(operation.portions) ||

@@ -34,7 +34,7 @@ async function seed(page: Page) {
     embarkationPosition: "",
     disembarkationPosition: "",
   });
-  const at = (time: string) => `2026-07-12T${time}:00Z`;
+  const at = (time: string) => `2026-07-12T${time}:00+02:00`;
   const sheet = {
     ...sampleLogSheets[0],
     id: "changeover",
@@ -93,9 +93,7 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
   page,
 }) => {
   await seed(page);
-  await expect(
-    page.getByText("Crew change: suggested split", { exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".turn-suggestion")).toHaveCount(0);
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await page.getByLabel("Turn name", { exact: true }).fill("My Croatia week");
   await page
@@ -111,19 +109,25 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
   await page
     .getByRole("button", { name: "Split at date and time", exact: true })
     .click();
-  await page.getByLabel("Boundary time (UTC)").fill("2026-07-12T15:35");
+  await expect(page.locator(".turn-editor .turn-suggestion")).toHaveCount(1);
+  await expect(page.locator(".turn-editor .turn-suggestion")).toContainText("15:35");
+  await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(0);
+  await page.locator('input[type="datetime-local"]').fill("2026-07-12T15:36");
   await page
     .getByRole("button", { name: "Preview changes", exact: true })
     .last()
     .click();
+  await expect(page.locator('.turn-editor [aria-live="polite"] > p')).toHaveCount(2);
+  await expect(page.locator('.turn-editor [aria-live="polite"]')).toContainText("15:36");
   await page
     .getByRole("button", { name: "Apply changes", exact: true })
     .click();
   await expect(
-    page.getByText("Participating crew: Skipper, Old crew", { exact: true }),
+    page.getByText("Participating crew: Skipper, Old crew, New crew", { exact: true }),
   ).toBeVisible();
   const state = await (await page.request.get("/api/logbook/turns")).json();
   expect(state.turns).toHaveLength(2);
+  expect(state.turns[1].start).toBe("2026-07-12T13:36:00.000Z");
   await page
     .getByRole("article", { name: "My Croatia week", exact: true })
     .getByRole("button", { name: "View logsheets", exact: true })
@@ -132,6 +136,33 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
     page.getByRole("combobox", { name: "Turns", exact: true }),
   ).toHaveValue(state.turns[0].id);
   await expect(page.getByText(/Partial sheet/).first()).toBeVisible();
+  await expect(page.locator("[data-turn-marker]")).toHaveCount(2);
+  await expect(page.locator("[data-turn-marker]").first()).toHaveAttribute("data-turn-marker", state.turns[1].id);
+  await expect(page.locator("[data-turn-marker]").nth(1)).toHaveAttribute("data-turn-marker", state.turns[0].id);
+  const markerHeights = await page.locator("[data-turn-marker]").evaluateAll((markers) => markers.map((marker) => marker.getBoundingClientRect().height));
+  expect(markerHeights[0]).toBeGreaterThan(0);
+  expect(Math.abs(markerHeights[0] - markerHeights[1])).toBeLessThan(1);
+  const markerBounds = await page.locator("[data-turn-marker]").evaluateAll((markers) => markers.map((marker) => {
+    const rect = marker.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom };
+  }));
+  expect(Math.abs(markerBounds[0].bottom - markerBounds[1].top)).toBeLessThan(1);
+  const markerLabels = page.locator(".sheet-turn-group-label");
+  await expect(markerLabels).toHaveCount(2);
+  const labelBounds = await markerLabels.evaluateAll((labels) => labels.map((label) => {
+    const rect = label.getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom };
+  }));
+  for (let index = 0; index < 2; index++) {
+    expect(Math.abs(labelBounds[index].top - markerBounds[index].top)).toBeLessThan(1);
+    expect(Math.abs(labelBounds[index].bottom - markerBounds[index].bottom)).toBeLessThan(1);
+  }
+  const upwardText = await markerLabels.first().locator("span").evaluate((label) => {
+    const style = getComputedStyle(label);
+    return { writingMode: style.writingMode, transform: style.transform };
+  });
+  expect(upwardText.writingMode).toBe("vertical-rl");
+  expect(upwardText.transform).toBe("matrix(-1, 0, 0, -1, 0, 0)");
   await page
     .getByRole("link", { name: "Respocean - Kroatien", exact: true })
     .first()
@@ -146,11 +177,21 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
   await expect(
     page.getByText("Log sheets: 1 · Shared turns: 2", { exact: true }).last(),
   ).toBeVisible();
+  const crewTurns = page.locator("article").filter({ has: page.getByRole("heading", { name: "Shared turns", exact: true }) });
+  await expect(crewTurns.locator("details")).toHaveCount(2);
+  await expect(crewTurns.locator("details[open]")).toHaveCount(0);
+  await crewTurns.locator("summary").first().click();
+  await expect(crewTurns.locator("details[open]")).toHaveCount(1);
+  await expect(crewTurns.locator("details[open]")).toContainText("Respocean - Kroatien");
+  await crewTurns.locator("summary").nth(1).click();
+  await expect(crewTurns.locator("details[open]")).toHaveCount(2);
+  await crewTurns.locator("summary").first().click();
+  await expect(crewTurns.locator("details[open]")).toHaveCount(1);
   await page.goto("/turns");
   await page
     .getByRole("button", { name: "Adjust start boundary", exact: true })
     .click();
-  await page.getByLabel("Boundary time (UTC)").fill("2026-07-12T16:17");
+  await page.locator('input[type="datetime-local"]').fill("2026-07-12T16:17");
   await page
     .getByRole("button", { name: "Preview changes", exact: true })
     .last()
@@ -164,7 +205,7 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
         (await (await page.request.get("/api/logbook/turns")).json()).turns[1]
           .start,
     )
-    .toBe("2026-07-12T16:17:00.000Z");
+    .toBe("2026-07-12T14:17:00.000Z");
   await page
     .getByRole("button", { name: "Correct allocation", exact: true })
     .click();

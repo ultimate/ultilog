@@ -12,7 +12,6 @@ export function validateTurnState(value: unknown): asserts value is TurnState {
     !Array.isArray(state.turns) ||
     !Array.isArray(state.splits) ||
     !Array.isArray(state.merges) ||
-    !Array.isArray(state.dismissed) ||
     !Array.isArray(state.corrections)
   )
     fail();
@@ -53,7 +52,6 @@ export function validateTurnState(value: unknown): asserts value is TurnState {
       turnTime(merge.end) <= turnTime(merge.start)
     )
       fail();
-  if (state.dismissed.some((key) => typeof key !== "string")) fail();
   for (const correction of state.corrections) {
     if (
       correction?.threshold !== undefined &&
