@@ -44,6 +44,8 @@ export type TurnPortion = TurnAllocation & {
   end: string;
   partial: boolean;
   estimated: boolean;
+  estimatedMileage?: boolean;
+  estimatedDuration?: boolean;
   review: boolean;
   estimatedCrew: boolean;
 };

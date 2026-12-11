@@ -1317,7 +1317,7 @@ export function LogbookDetailsPage(props: LogbookDetailsPageProps) {
                                   updateCrewAssignment(
                                     index,
                                     "embarkationDateTime",
-                                    isoDateTimeWithTimezone(e.target.value, timezoneOffsetFromStamp(person.embarkationDateTime)),
+                                    isoDateTimeWithTimezone(e.target.value, timezoneOffsetFromStamp(/(?:Z|[+-]\d{2}:\d{2})$/.test(person.embarkationDateTime.trim()) ? person.embarkationDateTime : (activeSheet.route.departed || activeSheet.route.arrived))),
                                   )
                                 }
                               />
@@ -1343,7 +1343,7 @@ export function LogbookDetailsPage(props: LogbookDetailsPageProps) {
                                   updateCrewAssignment(
                                     index,
                                     "disembarkationDateTime",
-                                    isoDateTimeWithTimezone(e.target.value, timezoneOffsetFromStamp(person.disembarkationDateTime)),
+                                    isoDateTimeWithTimezone(e.target.value, timezoneOffsetFromStamp(/(?:Z|[+-]\d{2}:\d{2})$/.test(person.disembarkationDateTime.trim()) ? person.disembarkationDateTime : (activeSheet.route.arrived || activeSheet.route.departed))),
                                   )
                                 }
                               />

@@ -1,3 +1,4 @@
+import { SaveButton } from "../SaveButton";
 import { turnLocalTime, turnSheetOffset, turnSheetTime } from "../../../domain/logbook/turn-timezone";
 import { useState, useEffect, useRef } from "react";
 import type { PersistedLogbook } from "../../../models/logbook";
@@ -124,9 +125,6 @@ export function TurnsPage({
   ) : [];
   const selectedSplitSuggestion = splitSuggestions.find((item) => item.key === splitChoice);
   const canContinueSplit = splitChoice === "custom" || Boolean(selectedSplitSuggestion);
-  const suggestionReason = (reason: "crew" | "boat" | "gap") => t(
-    reason === "crew" ? "turns.suggestion" : reason === "boat" ? "turns.boatChange" : "turns.gap",
-  );
   let proposed: ReturnType<typeof describeTurns> | undefined;
   let previewError = "";
   if (preview && operation) {
@@ -180,8 +178,14 @@ export function TurnsPage({
                     }
                   }}>
                     <h2 id={`turn-heading-${turn.id}`}>
-                      <input aria-label={t("turns.name")} autoFocus maxLength={200} disabled={saving} value={operation.name}
-                        onChange={(event) => setOperation({ ...operation, name: event.target.value, automatic: false })} />
+                      <span className="inline-value-editor inline-value-editor-title">
+                        <input aria-label={t("turns.name")} autoFocus maxLength={200} disabled={saving} value={operation.name}
+                          onChange={(event) => setOperation({ ...operation, name: event.target.value, automatic: false })} />
+                        <span className="inline-value-actions">
+                          <SaveButton saveKey="turn-rename" type="submit" disabled={saving} aria-label={t("details.approveChange")}>✅</SaveButton>
+                          <button type="button" disabled={saving} aria-label={t("details.cancelChange")} onClick={() => setOperation(null)}>❎</button>
+                        </span>
+                      </span>
                     </h2>
                     <label>
                       <input type="checkbox" disabled={saving} checked={Boolean(operation.automatic)}
@@ -189,24 +193,17 @@ export function TurnsPage({
                       {t("turns.suggested")}
                     </label>
                     {error && <p role="alert">{error}</p>}
-                    <div className="turn-actions">
-                      <button className="primary-action" type="submit" disabled={saving}>{t("common.save")}</button>
-                      <button className="edit-chip" type="button" disabled={saving} onClick={() => setOperation(null)}>{t("turns.cancel")}</button>
-                    </div>
                   </form>
                 ) : (
                 <h2 id={`turn-heading-${turn.id}`}>
                   <button
                     type="button"
-                    className="turn-title-button"
-                    aria-expanded={expanded.has(turn.id)}
-                    aria-controls={`turn-details-${turn.id}`}
-                    onClick={() => toggleTurn(turn.id)}
+                    className="inline-value-button turn-title-button"
+                    title={t("turns.rename")}
+                    disabled={saving}
+                    onClick={() => begin({ action: "rename", turnId: turn.id, name: turn.name })}
                   >
                     <span>{turn.name || t("turns.unnamed")}</span>
-                    <span aria-hidden="true">
-                      {expanded.has(turn.id) ? "▾" : "▸"}
-                    </span>
                   </button>
                 </h2>
                 )}
@@ -219,52 +216,40 @@ export function TurnsPage({
                     </span>
                   )}
                 </p>
-                <p>
-                  {[
-                    ...new Set(
-                      turn.portions.map(
-                        (part) =>
-                          logbook.boats.find(
-                            (boat) =>
-                              boat.id ===
-                              logbook.sheets.find(
-                                (sheet) => sheet.id === part.sheetId,
-                              )?.boatId,
-                          )?.name,
-                      ),
-                    ),
-                  ].join(", ")}
-                </p>
-                <p>
-                  {t("crew.logSheets")}: {turn.portions.length} ·{" "}
-                  {t("turns.crew")}: {turn.crewIds.length} ·{" "}
-                  {formatMiles(turn.totals.totalMiles)} nm ·{" "}
-                  {formatLogSheetDuration(turn.totals.durationMinutes)}
-                </p>
-                {turn.portions.some(
-                  (part) => part.estimated || part.estimatedCrew,
-                ) && <p className="status-pill">{t("turns.estimated")}</p>}
+                <dl className="turn-summary">
+                  <div className="turn-info-group">
+                    <dt>{t("turns.boatsLabel")}:</dt>
+                    <dd>{[...new Set(turn.portions.map((part) => {
+                      const sheet = logbook.sheets.find((sheet) => sheet.id === part.sheetId);
+                      return logbook.boats.find((boat) => boat.id === sheet?.boatId)?.name;
+                    }).filter(Boolean))].join(", ") || "—"}</dd>
+                  </div>
+                  <div className="turn-info-group turn-crew-info">
+                    <dt>{t("turns.crew")}:</dt>
+                    <dd>{turn.crewIds.length}{crewNames(turn.crewIds) && ` – ${crewNames(turn.crewIds)}`}
+                      {turn.portions.some((part) => part.estimatedCrew) && <span className="status-pill turn-estimate-marker">{t("turns.estimated")}</span>}
+                    </dd>
+                  </div>
+                  <div className="turn-info-group turn-mileage-info">
+                    <dt>{t("turns.mileageLabel")}:</dt>
+                    <dd>
+                      <span>{t("turns.totalLabel")}: {formatMiles(turn.totals.totalMiles)} nm</span>{" · "}
+                      <span>{t("details.sail")}: {formatMiles(turn.totals.sailMiles)} nm</span>{" · "}
+                      <span>{t("details.motor")}: {formatMiles(turn.totals.motorMiles)} nm</span>
+                      {turn.portions.some((part) => part.estimatedMileage) && <span className="status-pill turn-estimate-marker">{t("turns.estimated")}</span>}
+                    </dd>
+                  </div>
+                  <div className="turn-info-group turn-duration-info">
+                    <dt>{t("details.duration")}:</dt>
+                    <dd>
+                      <span>{t("turns.recordedTime")}: {formatLogSheetDuration(turn.totals.durationMinutes)}</span>{" · "}
+                      <span>{t("dashboard.inMotion")}: {formatLogSheetDuration(turn.totals.motionDurationMinutes)}</span>{" · "}
+                      <span>{t("turns.motorHours")}: {formatLogSheetDuration(turn.totals.motorHours * 60)}</span>
+                      {turn.portions.some((part) => part.estimatedDuration) && <span className="status-pill turn-estimate-marker">{t("turns.estimated")}</span>}
+                    </dd>
+                  </div>
+                </dl>
                 <div className="turn-actions">
-                  <button
-                    className="edit-chip"
-                    type="button"
-                    onClick={() => onSheets(turn.id)}
-                  >
-                    {t("turns.viewSheets")}
-                  </button>
-                  <button
-                    className="edit-chip"
-                    type="button"
-                    onClick={() =>
-                      begin({
-                        action: "rename",
-                        turnId: turn.id,
-                        name: turn.name,
-                      })
-                    }
-                  >
-                    {t("turns.rename")}
-                  </button>
                   <button
                     className="edit-chip"
                     type="button"
@@ -313,28 +298,17 @@ export function TurnsPage({
                     {t("turns.merge")}
                   </button>
                 </div>
+                <div className="turn-sheets-row">
+                  <span>{t("crew.logSheets")}: {turn.portions.length}</span>
+                  <button type="button" className="edit-chip icon-chip" aria-label={t("turns.viewSheets")} title={t("turns.viewSheets")} onClick={() => onSheets(turn.id)}>↗</button>
+                  <button type="button" className="edit-chip icon-chip turn-expand-button"
+                    aria-label={t(expanded.has(turn.id) ? "turns.collapse" : "turns.expand")}
+                    title={t(expanded.has(turn.id) ? "turns.collapse" : "turns.expand")}
+                    aria-expanded={expanded.has(turn.id)} aria-controls={`turn-details-${turn.id}`}
+                    onClick={() => toggleTurn(turn.id)}>{expanded.has(turn.id) ? "▾" : "▸"}</button>
+                </div>
                 {expanded.has(turn.id) && (
                   <div id={`turn-details-${turn.id}`} className="turn-details">
-                    <p>
-                      {t("turns.crew")}: {crewNames(turn.crewIds)}
-                    </p>
-                    <dl className="turn-totals">
-                      {(
-                        [
-                          "totalMiles",
-                          "sailMiles",
-                          "motorMiles",
-                          "durationMinutes",
-                          "motionDurationMinutes",
-                          "motorHours",
-                        ] as const
-                      ).map((key) => (
-                        <div key={key}>
-                          <dt>{t(`turns.${key}`)}</dt>
-                          <dd>{Number(turn.totals[key].toFixed(2))}</dd>
-                        </div>
-                      ))}
-                    </dl>
                     <ul className="stack-list">
                       {turn.portions.map((part) => {
                         const sheet = logbook.sheets.find(
@@ -353,11 +327,9 @@ export function TurnsPage({
                               {localDateTime(part.start, "start", [sheet])} —{" "}
                               {localDateTime(part.end, "end", [sheet])} ·{" "}
                               {formatMiles(part.totalMiles)} nm{" "}
+                              {part.estimatedMileage && <span className="status-pill turn-estimate-marker">{t("turns.estimated")}</span>}
                               {part.partial && ` · ${t("turns.partial")}`}
                             </small>
-                            {(part.estimated || part.estimatedCrew) && (
-                              <small>{t("turns.estimated")}</small>
-                            )}
                             {part.review && (
                               <strong>{t("turns.review")}</strong>
                             )}
@@ -431,20 +403,33 @@ export function TurnsPage({
               <fieldset className="turn-split-choices">
                 <legend>{t("turns.splitChoices")}</legend>
                 {!splitSuggestions.length && <p>{t("turns.noSuggestions")}</p>}
-                {splitSuggestions.map((suggestion) => {
-                  const sheet = logbook.sheets.find((sheet) => sheet.id === suggestion.sheetId);
-                  return <label className="turn-suggestion" key={suggestion.key}>
-                    <input type="radio" name="split-boundary" value={suggestion.key}
-                      checked={splitChoice === suggestion.key} onChange={() => setSplitChoice(suggestion.key)} />
-                    <span>
-                      <strong>{suggestion.reasons.map(suggestionReason).join(" · ")}</strong>
-                      <span className="turn-choice-detail">{localDateTime(suggestion.at)}</span>
-                      <span className="turn-choice-detail">{sheet?.title}</span>
-                      {suggestion.leaving.length > 0 && <span className="turn-choice-detail">{t("turns.leaving")}: {crewNames(suggestion.leaving)}</span>}
-                      {suggestion.joining.length > 0 && <span className="turn-choice-detail">{t("turns.joining")}: {crewNames(suggestion.joining)}</span>}
-                    </span>
-                  </label>;
-                })}
+                {splitSuggestions.length > 0 && <div className="turn-split-table-scroll">
+                  <table className="turn-split-table" aria-label={t("turns.splitChoices")}>
+                    <thead><tr>
+                      <th scope="col">{t("turns.selectorColumn")}</th>
+                      <th scope="col">{t("turns.dateTimeColumn")}</th>
+                      <th scope="col">{t("turns.sheetColumn")}</th>
+                      <th scope="col">{t("turns.reasonColumn")}</th>
+                    </tr></thead>
+                    <tbody>{splitSuggestions.map((suggestion) => {
+                      const sheet = logbook.sheets.find((sheet) => sheet.id === suggestion.sheetId);
+                      const reasons = [
+                        ...(suggestion.reasons.includes("boat") ? [t("turns.boatChange")] : []),
+                        ...(suggestion.joining.length ? [`${t("turns.suggestionJoining")}: ${crewNames(suggestion.joining)}`] : []),
+                        ...(suggestion.leaving.length ? [`${t("turns.suggestionLeaving")}: ${crewNames(suggestion.leaving)}`] : []),
+                        ...(suggestion.reasons.includes("gap") ? [t("turns.gap")] : []),
+                      ];
+                      return <tr className="turn-suggestion" key={suggestion.key}>
+                        <td><input type="radio" name="split-boundary" value={suggestion.key}
+                          aria-label={[localDateTime(suggestion.at), sheet?.title, ...reasons].filter(Boolean).join(" · ")}
+                          checked={splitChoice === suggestion.key} onChange={() => setSplitChoice(suggestion.key)} /></td>
+                        <td>{localDateTime(suggestion.at)}</td>
+                        <td>{sheet?.title}</td>
+                        <td><ul>{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul></td>
+                      </tr>;
+                    })}</tbody>
+                  </table>
+                </div>}
                 <label className="turn-custom-split">
                   <input type="radio" name="split-boundary" value="custom"
                     checked={splitChoice === "custom"} onChange={() => setSplitChoice("custom")} />
