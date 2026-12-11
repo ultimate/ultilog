@@ -1128,9 +1128,9 @@ export function LogbookApp({
     const initialCrewSource = defaultCrewMembers.length ? defaultCrewMembers : [currentUserCrew];
     const initialCrew = initialCrewSource.map((crew) => ({
       ...crew,
-      embarkationDateTime: dateTimeLocalFromStamp(route.departed),
+      embarkationDateTime: route.departed,
       embarkationPosition: route.from,
-      disembarkationDateTime: dateTimeLocalFromStamp(route.arrived),
+      disembarkationDateTime: route.arrived,
       disembarkationPosition: route.to,
     }));
     const sheet: LogSheet = {
@@ -1654,13 +1654,9 @@ export function LogbookApp({
                 ...sheet.crew,
                 {
                   ...member,
-                  embarkationDateTime: dateTimeLocalFromStamp(
-                    sheet.route.departed,
-                  ),
+                  embarkationDateTime: sheet.route.departed,
                   embarkationPosition: sheet.route.from,
-                  disembarkationDateTime: dateTimeLocalFromStamp(
-                    sheet.route.arrived,
-                  ),
+                  disembarkationDateTime: sheet.route.arrived,
                   disembarkationPosition: sheet.route.to,
                 },
               ],

@@ -656,3 +656,188 @@ it("excludes an accepted within-sheet split candidate", () => {
   const { base, split } = changeover();
   expect(turnSuggestions([base], split)).toEqual([]);
 });
+
+
+describe("sheet-local crew timestamps", () => {
+  const local = (time: string) => `2026-11-17T${time}`;
+  function daySheet() {
+    return sheet(17, {
+      title: "Tag4vomTörn",
+      route: { from: "", to: "", departed: local("15:51:00+01:00"), arrived: local("21:51:00+01:00") },
+      crew: [crew("jonas", local("15:51"), local("21:51")),
+        crew("test2", local("15:51"), local("17:51"))],
+    });
+  }
+  it("never removes an entire-sheet member at another member's event or adjacent boundary", () => {
+    const current = daySheet();
+    const prior = sheet(16, {
+      route: { from: "", to: "", departed: local("14:00:00+01:00"), arrived: local("15:51:00+01:00") },
+      crew: [crew("jonas"), crew("test2")],
+    });
+    expect(turnSuggestions([prior, current])).toMatchObject([
+      { at: "2026-11-17T16:51:00.000Z", leaving: ["test2"], joining: [] },
+    ]);
+  });
+  it.each(["2026-11-17T15:51", "2026-11-17T14:51:00Z", "2026-11-17T16:51:00+02:00"])(
+    "retains whole-sheet participation for %s across a split", (from) => {
+      const current = daySheet();
+      current.crew = [crew("jonas", from, local("21:51"))];
+      expect(turnSuggestions([current])).toEqual([]);
+      const initial = reconcileTurns([current]);
+      const state = applyTurnAction([current], initial, { action: "split", turnId: initial.turns[0].id,
+        at: "2026-11-17T16:21:00+01:00" });
+      expect(turnPortions(current, state).map(part => part.crewIds)).toEqual([["jonas"], ["jonas"]]);
+      expect(filteredTurnPortions(current, state, "2026-11-17", "2026-11-17").map(part => part.crewIds))
+        .toEqual([["jonas"], ["jonas"]]);
+    },
+  );
+});
+
+
+it.each(["-04:00", "+05:30", "-03:30"])("interprets legacy crew in sheet offset %s throughout allocations", (offset) => {
+  const s = sheet(12, {
+    route: { from: "", to: "", departed: `2026-07-12T08:00:00${offset}`, arrived: `2026-07-12T18:00:00${offset}` },
+    crew: [crew("continuous", "2026-07-12T08:00", "2026-07-12T18:00"),
+      crew("explicit", `2026-07-12T08:00:00${offset}`, `2026-07-12T18:00:00${offset}`)],
+  });
+  expect(turnSuggestions([s])).toEqual([]);
+  const initial = reconcileTurns([s]);
+  const state = applyTurnAction([s], initial, { action: "split", turnId: initial.turns[0].id,
+    at: `2026-07-12T08:15:00${offset}` });
+  for (const portions of [turnPortions(s, state), filteredTurnPortions(s, state, "2026-07-12", "2026-07-12")])
+    expect(portions.map(part => part.crewIds)).toEqual([["continuous", "explicit"], ["continuous", "explicit"]]);
+});
+
+
+it("does not compare another boat's overlapping roster on return to an adjacent same-boat sheet", () => {
+  const first = sheet(12, { crew: [crew("continuous")] });
+  const other = sheet(12, { id: "other", boatId: "other", crew: [crew("elsewhere")],
+    route: { from: "", to: "", departed: at(12, "12:00"), arrived: at(12, "20:00") } });
+  const next = sheet(12, { id: "next", crew: [crew("continuous")],
+    route: { from: "", to: "", departed: at(12, "18:00"), arrived: at(12, "22:00") } });
+  expect(turnSuggestions([first, other, next])).toMatchObject([
+    { reasons: ["boat"], leaving: [], joining: [] },
+    { reasons: ["boat"], leaving: [], joining: [] },
+  ]);
+});
+
+it("keeps an offset-equivalent whole-sheet member across nested and adjacent records", () => {
+  const first = sheet(12, { crew: [crew("continuous", "2026-07-12T10:00:00+02:00", "2026-07-12T20:00:00+02:00")] });
+  const nested = sheet(12, { id: "nested", crew: [crew("snapshot")],
+    route: { from: "", to: "", departed: at(12, "12:00"), arrived: at(12, "14:00") } });
+  const next = sheet(12, { id: "next", crew: [crew("continuous")],
+    route: { from: "", to: "", departed: at(12, "18:00"), arrived: at(12, "22:00") } });
+  expect(turnSuggestions([first, nested, next])).toEqual([]);
+});
+
+it("uses crew IDs rather than names, and merges overlapping assignments for the same ID", () => {
+  const s = sheet(12, { crew: [crew("same", "", at(12, "12:00")),
+    crew("same", at(12, "11:00")), { ...crew("other", at(12, "14:00")), name: "same" }] });
+  expect(turnSuggestions([s])).toMatchObject([
+    { at: "2026-07-12T14:00:00.000Z", leaving: [], joining: ["other"] },
+  ]);
+});
+
+
+it("uses dated log offset evidence when the route has no explicit zone", () => {
+  const s = sheet(12, {
+    crew: [crew("arrival", "2026-07-12T12:00", "2026-07-12T20:00")],
+    route: { from: "", to: "", departed: "2026-07-12T08:00", arrived: "2026-07-12T18:00" },
+    lines: [{ ...sampleLogSheets[0].lines[0], time: "2026-07-12T12:00:00+02:00" }],
+  });
+  expect(turnSuggestions([s])).toMatchObject([
+    { at: "2026-07-12T10:00:00.000Z", joining: ["arrival"], leaving: [] },
+  ]);
+});
+
+
+it("prefers the route zone over nearer log wall times for legacy crew", () => {
+  const s = sheet(17, {
+    route: { from: "", to: "", departed: "2026-11-17T15:51:00+01:00", arrived: "2026-11-17T21:51:00+01:00" },
+    lines: [{ ...sampleLogSheets[0].lines[0], time: "2026-11-17T16:00:00Z" }],
+    crew: [crew("local", "2026-11-17T16:00", "2026-11-17T21:51"),
+      crew("explicit", "2026-11-17T16:00:00Z", "2026-11-17T20:51:00Z")],
+  });
+  expect(turnSuggestions([s])).toMatchObject([
+    { at: "2026-11-17T15:00:00.000Z", leaving: [], joining: ["local"] },
+    { at: "2026-11-17T16:00:00.000Z", leaving: [], joining: ["explicit"] },
+  ]);
+  const initial = reconcileTurns([s]);
+  const state = applyTurnAction([s], initial, { action: "split", turnId: initial.turns[0].id,
+    at: "2026-11-17T16:30:00+01:00" });
+  for (const portions of [turnPortions(s, state), filteredTurnPortions(s, state, "2026-11-17", "2026-11-17")])
+    expect(portions.map(part => part.crewIds)).toEqual([["local"], ["local", "explicit"]]);
+});
+
+describe("allocation estimate categories", () => {
+  function allocation(miles: number, hours: number, moving = false) {
+    const s = sheet(12, { crew: [crew("unknown")] });
+    const line = { ...sampleLogSheets[0].lines[0], logNm: miles, sailMiles: miles,
+      motorMiles: 0, engineHours: { engine: hours }, latitude: 45, longitude: 14 };
+    s.lines = moving
+      ? [{ ...line, time: at(12), logNm: 0, sailMiles: 0, longitude: 13 }, { ...line, time: at(12, "18:00") }]
+      : [{ ...line, time: at(12, "18:00") }];
+    const initial = reconcileTurns([s]);
+    const state = applyTurnAction([s], initial, { action: "split", turnId: initial.turns[0].id, at: at(12, "13:00") });
+    return { s, state };
+  }
+  it.each<[number, number, boolean, boolean, boolean]>([
+    [0, 0, false, false, false],
+    [10, 0, false, true, false],
+    [0, 2, false, false, true],
+    [0, 0, true, false, true],
+    [10, 2, false, true, true],
+  ])("categorizes miles=%s hours=%s motion=%s", (miles, hours, motion, mileage, duration) => {
+    const { s, state } = allocation(miles, hours, motion);
+    const parts = turnPortions(s, state);
+    expect(parts).toHaveLength(2);
+    for (const part of parts) expect(part).toMatchObject({
+      estimatedMileage: mileage, estimatedDuration: duration,
+      estimated: mileage || duration, estimatedCrew: true,
+    });
+    expect(parts.reduce((sum, part) => sum + part.totalMiles, 0)).toBe(
+      calculateLogSheetMetrics(s.lines, s.route).totalMiles);
+    expect(parts.reduce((sum, part) => sum + part.durationMinutes, 0)).toBe(600);
+  });
+  it("keeps exact recorded boundaries free of numeric estimates", () => {
+    const { base, split } = changeover();
+    for (const part of turnPortions(base, split)) expect(part).toMatchObject({
+      estimatedMileage: false, estimatedDuration: false, estimated: false, estimatedCrew: false,
+    });
+  });
+  it("clears estimates with valid corrections and restores them after source changes", () => {
+    const { s, state } = allocation(10, 2);
+    const portions = turnPortions(s, state).map(({ turnId, totalMiles, sailMiles, motorMiles,
+      durationMinutes, motionDurationMinutes, motorHours, crewIds }) => ({ turnId, totalMiles,
+      sailMiles, motorMiles, durationMinutes, motionDurationMinutes, motorHours, crewIds }));
+    const corrected = applyTurnAction([s], state, { action: "correct", sheetId: s.id, portions });
+    for (const part of turnPortions(s, corrected)) expect(part).toMatchObject({
+      estimated: false, estimatedMileage: false, estimatedDuration: false, estimatedCrew: false, review: false,
+    });
+    s.lines[0].sailMiles = 12;
+    for (const part of turnPortions(s, corrected)) expect(part).toMatchObject({
+      estimated: true, estimatedMileage: true, estimatedDuration: true, estimatedCrew: true, review: true,
+    });
+  });
+  it.each<[number, number, boolean, boolean]>([[10, 0, true, false], [0, 2, false, true]])(
+    "categorizes unweighted fallback totals miles=%s hours=%s", (miles, hours, mileage, duration) => {
+      const { s, state } = allocation(miles, hours);
+      s.lines[0].time = "";
+      for (const part of turnPortions(s, state)) expect(part).toMatchObject({
+        estimated: true, estimatedMileage: mileage, estimatedDuration: duration,
+      });
+    },
+  );
+  it.each<[number, number, boolean, boolean]>([[10, 0, true, false], [0, 2, false, true], [10, 2, true, true], [0, 0, false, false]])(
+    "propagates categories through calendar clipping miles=%s hours=%s", (miles, hours, mileage, duration) => {
+      const { s } = allocation(miles, hours);
+      s.route.arrived = at(13, "18:00");
+      s.lines[0].time = at(13, "18:00");
+      const state = reconcileTurns([s]);
+      const parts = filteredTurnPortions(s, state, "2026-07-13", "2026-07-13");
+      expect(parts).toHaveLength(1);
+      expect(parts[0]).toMatchObject({ estimatedMileage: mileage, estimatedDuration: duration,
+        estimated: mileage || duration, crewIds: ["unknown"] });
+    },
+  );
+});

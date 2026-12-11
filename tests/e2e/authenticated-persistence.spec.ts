@@ -75,11 +75,20 @@ test("persists user-created crew, boat, and logbook sheets across refresh and re
   await sheetForm.getByLabel("Boat").selectOption({ label: boatName });
   await sheetForm.getByLabel("From position").fill("Port A");
   await sheetForm.getByLabel("To position").fill("Port B");
+  await sheetForm.getByLabel("Choose date and time: From datetime", { exact: true }).fill("2026-11-17T15:51");
+  await sheetForm.getByLabel("Choose date and time: To datetime", { exact: true }).fill("2026-11-17T21:51");
+  await sheetForm.getByRole("combobox", { name: "From time zone", exact: true }).selectOption("+01:00");
+  await sheetForm.getByRole("combobox", { name: "To time zone", exact: true }).selectOption("+01:00");
   const sheetSave = waitForFocusedLogbookSave(page, "sheets");
   await clickButton(page, "Save");
   await expectSuccessfulSave(sheetSave);
   await expect(page.getByRole("heading", { name: sheetTitle })).toBeVisible();
   await expect(page.getByText(`1. ⭐ Skipper · E2E Skipper ${unique}`)).toBeVisible();
+  const storedSheet = async () => (await (await page.request.get("/api/logbook")).json()).sheets.find((sheet: { title: string }) => sheet.title === sheetTitle);
+  const initialSheet = await storedSheet();
+  expect(initialSheet.crew[0].embarkationDateTime).toBe(initialSheet.route.departed);
+  expect(initialSheet.crew[0].disembarkationDateTime).toBe(initialSheet.route.arrived);
+  expect(initialSheet.crew[0].embarkationDateTime).toBe("2026-11-17T15:51:00+01:00");
 
   const crewSelector = page.getByRole("combobox", { name: "Add crew member", exact: true });
   await crewSelector.fill(crewName);
@@ -89,6 +98,10 @@ test("persists user-created crew, boat, and logbook sheets across refresh and re
   await expect(crewSelector).toHaveValue("");
   const addedCrewRow = page.locator("li").filter({ hasText: `2. ${crewName}` });
   await expect(addedCrewRow).toBeVisible();
+  const withAddedCrew = await storedSheet();
+  const addedCrew = withAddedCrew.crew.find((member: { name: string }) => member.name === crewName);
+  expect(addedCrew.embarkationDateTime).toBe(withAddedCrew.route.departed);
+  expect(addedCrew.disembarkationDateTime).toBe(withAddedCrew.route.arrived);
   const deleteSave = waitForFocusedLogbookSave(page, "sheets");
   await addedCrewRow.getByRole("button", { name: `Delete ${crewName}` }).click();
   await expectSuccessfulSave(deleteSave);

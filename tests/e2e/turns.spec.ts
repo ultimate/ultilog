@@ -6,12 +6,17 @@ const headers = {
   "X-Ultilog-Confirm-Replace": "replace-my-entire-logbook",
 };
 async function seed(page: Page) {
+  // Isolate this suite's demo sessions from the other browser tests' IP quota.
+  await page.context().setExtraHTTPHeaders({ "X-Real-IP": "192.0.2.243" });
   await page.route(
     /^https:\/\/(?:tile\.openstreetmap\.org|tiles\.openseamap\.org)\//,
     (route) => route.fulfill({ status: 204 }),
   );
   await page.goto("/login");
+  const demoLogin = page.waitForResponse(response => response.url().endsWith("/api/demo-login") && response.request().method() === "POST");
   await page.getByRole("button", { name: "Try the demo" }).click();
+  const demoResponse = await demoLogin;
+  expect(demoResponse.ok(), await demoResponse.text()).toBe(true);
   await expect(page.getByRole("button", { name: "Logout" })).toBeVisible({
     timeout: 30000,
   });
@@ -94,15 +99,45 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
 }) => {
   await seed(page);
   await expect(page.locator(".turn-suggestion")).toHaveCount(0);
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
-  await expect(page.locator(".turn-name-editor h2 input")).toBeFocused();
+  const card = page.locator(".turn-card");
+  const sheetsRow = card.locator(".turn-sheets-row");
+  await expect(card.locator(".turn-details")).toHaveCount(0);
+  await expect(card.locator(".turn-summary .turn-info-group")).toHaveCount(4);
+  await expect(card.locator(".turn-summary")).toContainText("3 – Skipper, Old crew, New crew");
+  await expect(card.locator(".turn-summary")).toContainText(sampleBoats[0].name);
+  await expect(card.locator(".turn-summary")).toContainText("nm");
+  await expect(card.locator(".turn-summary")).toContainText(/10h 00m/);
+  await expect(card.getByRole("button", { name: "Rename", exact: true })).toHaveCount(0);
+  await expect(sheetsRow.getByRole("button", { name: "View logsheets", exact: true })).toHaveText("↗");
+  const arrow = sheetsRow.getByRole("button", { name: "Show turn logsheets", exact: true });
+  await arrow.focus();
+  await arrow.press("Enter");
+  await expect(card.locator(".turn-details")).toBeVisible();
+  await expect(card.locator(".turn-name-editor")).toHaveCount(0);
+  await expect(card.locator(".turn-details dl")).toHaveCount(0);
+  await card.locator(".turn-title-button").focus();
+  await card.locator(".turn-title-button").press("Enter");
+  await expect(card.getByLabel("Turn name", { exact: true })).toBeFocused();
+  await expect(card.locator(".turn-details")).toBeVisible();
+  await card.getByRole("button", { name: "Cancel change", exact: true }).click();
+  const collapse = sheetsRow.getByRole("button", { name: "Hide turn logsheets", exact: true });
+  const viewBounds = await sheetsRow.getByRole("button", { name: "View logsheets", exact: true }).boundingBox();
+  const arrowBounds = await collapse.boundingBox();
+  expect(arrowBounds!.x).toBeGreaterThan(viewBounds!.x + viewBounds!.width);
+  await collapse.focus();
+  await collapse.press("Space");
+  await expect(card.locator(".turn-details")).toHaveCount(0);
+
+  await page.locator(".turn-title-button").click();
+  await expect(page.locator(".turn-name-editor h2 .inline-value-editor input")).toBeFocused();
+  await expect(page.locator(".turn-details")).toHaveCount(0);
   await expect(page.locator(".turn-editor")).toHaveCount(0);
   await page.getByLabel("Turn name", { exact: true }).fill("Discard this draft");
   await page.getByLabel("Turn name", { exact: true }).press("Escape");
   await expect(page.getByRole("button", { name: "Respocean - Kroatien", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.locator(".turn-title-button").click();
   await page.getByLabel("Turn name", { exact: true }).fill("My Croatia week");
-  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Approve change", exact: true }).click();
   await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "My Croatia week", exact: true }),
@@ -113,9 +148,28 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
   await expect(page.locator(".turn-editor .turn-suggestion")).toHaveCount(1);
   await expect(page.locator(".turn-editor .turn-suggestion")).toContainText("15:35");
   await expect(page.locator(".turn-editor .turn-suggestion")).toContainText("UTC+02:00");
+  const splitTable = page.locator(".turn-split-table");
+  await expect(splitTable.getByRole("columnheader")).toHaveText(["Selector", "Date & Time", "Sheet", "Reason"]);
+  const suggestionRow = splitTable.locator("tbody tr");
+  await expect(suggestionRow.getByRole("cell")).toHaveCount(4);
+  await expect(suggestionRow.locator("td").last().getByRole("listitem")).toHaveText([
+    "Crew joining: New crew", "Crew leaving: Old crew",
+  ]);
+  await expect(suggestionRow).not.toContainText("Crew change: suggested split");
+  const crewChoice = suggestionRow.getByRole("radio");
+  await expect(crewChoice).toHaveAccessibleName(/15:35.*UTC\+02:00.*Respocean - Kroatien.*Crew joining: New crew.*Crew leaving: Old crew/);
+  await expect(splitTable.getByRole("radio", { name: "Choose another date and time", exact: true })).toHaveCount(0);
+  await expect(page.locator("label.turn-custom-split").getByRole("radio")).toBeVisible();
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tableScroll = page.locator(".turn-split-table-scroll");
+  await expect(tableScroll).toHaveCSS("overflow-x", "auto");
+  expect(await tableScroll.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize(desktopViewport);
   await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
-  await page.getByRole("radio", { name: /Crew change: suggested split/ }).check();
+  await page.getByRole("radio", { name: /Crew joining: New crew/ }).check();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-07-12T15:35");
   await expect(page.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(0);
@@ -130,7 +184,7 @@ test("names, splits, filters and merges turns with a shared changeover sheet", a
     .getByRole("button", { name: "Apply changes", exact: true })
     .click();
   await expect(
-    page.getByText("Participating crew: Skipper, Old crew, New crew", { exact: true }),
+    page.locator(".turn-summary").getByText("3 – Skipper, Old crew, New crew", { exact: true }).first(),
   ).toBeVisible();
   const state = await (await page.request.get("/api/logbook/turns")).json();
   expect(state.turns).toHaveLength(2);
@@ -263,17 +317,17 @@ test("unnamed and suggested names survive reload on a mobile viewport", async ({
 }) => {
   await seed(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.locator(".turn-title-button").click();
   await page.getByLabel("Turn name", { exact: true }).fill("");
-  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Approve change", exact: true }).click();
   await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await page.reload();
   await expect(
     page.getByRole("button", { name: "Unnamed turn", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.locator(".turn-title-button").click();
   await page.getByRole("checkbox", { name: "Use suggested name" }).check();
-  await page.locator(".turn-name-editor").getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator(".turn-name-editor").getByRole("button", { name: "Approve change", exact: true }).click();
   await expect(page.locator(".turn-name-editor")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Respocean - Kroatien", exact: true }),
@@ -339,7 +393,7 @@ test("turn cards expand independently, sort sheets, and merge in either directio
   await expect(
     page
       .getByRole("article", { name: "Later voyage", exact: true })
-      .locator(".turn-title-button"),
+      .getByRole("button", { name: "Hide turn logsheets", exact: true }),
   ).toHaveAttribute("aria-expanded", "true");
   await page.goto("/turns");
   const earlier = page.getByRole("article", {
@@ -372,12 +426,9 @@ test("turn cards expand independently, sort sheets, and merge in either directio
   await expect(
     middle.getByRole("button", { name: "Merge with next turn", exact: true }),
   ).toBeEnabled();
-  const rename = middle.getByRole("button", { name: "Rename", exact: true });
-  expect(
-    await rename.evaluate((button) => getComputedStyle(button).borderRadius),
-  ).toBe("999px");
+  await expect(middle.getByRole("button", { name: "Middle voyage", exact: true })).not.toHaveAttribute("aria-expanded");
   await middle
-    .getByRole("button", { name: "Middle voyage", exact: true })
+    .getByRole("button", { name: "Show turn logsheets", exact: true })
     .click();
   await expect(middle.locator(".turn-details .turn-sheet-button")).toHaveText([
     "Middle voyage Day 1",
@@ -386,10 +437,10 @@ test("turn cards expand independently, sort sheets, and merge in either directio
   await expect(earlier).toBeVisible();
   await expect(later).toBeVisible();
   await earlier
-    .getByRole("button", { name: "Earlier voyage", exact: true })
+    .getByRole("button", { name: "Show turn logsheets", exact: true })
     .click();
   await middle
-    .getByRole("button", { name: "Middle voyage", exact: true })
+    .getByRole("button", { name: "Hide turn logsheets", exact: true })
     .click();
   await expect(middle.locator(".turn-details")).toHaveCount(0);
   await expect(earlier.locator(".turn-details")).toBeVisible();
@@ -477,11 +528,20 @@ test("split chooser offers crew, boat and gap boundaries with visible timezones"
   await page.reload();
   const originalState = state;
   await page.getByRole("button", { name: "Split at date and time", exact: true }).click();
-  await expect(page.getByRole("radio", { name: /Crew change: suggested split/ })).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: /Crew joining:|Crew leaving:/ })).toHaveCount(2);
   const boat = page.getByRole("radio", { name: /Boat change/ });
   const gap = page.getByRole("radio", { name: /Gap between logsheets/ });
   await expect(boat).toHaveCount(1);
   await expect(gap).toHaveCount(1);
+  const splitTable = page.locator(".turn-split-table");
+  await expect(splitTable.getByRole("columnheader")).toHaveText(["Selector", "Date & Time", "Sheet", "Reason"]);
+  for (const row of await splitTable.locator("tbody tr").all()) {
+    await expect(row.getByRole("cell")).toHaveCount(4);
+    await expect(row.locator("td").last().getByRole("list")).toBeVisible();
+    await expect(row).not.toContainText("Crew change: suggested split");
+  }
+  await expect(splitTable.getByRole("row").filter({ has: boat }).locator("td").last()).toContainText("Boat change");
+  await expect(splitTable.getByRole("row").filter({ has: gap }).locator("td").last()).toContainText("Gap between logsheets");
   await expect(page.locator(".turn-suggestion")).toHaveCount(3);
   for (const choice of await page.locator(".turn-suggestion").all()) await expect(choice).toContainText("UTC+02:00");
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
@@ -499,4 +559,129 @@ test("split chooser offers crew, boat and gap boundaries with visible timezones"
   for (const result of await preview.all()) await expect(result).toContainText("UTC+02:00");
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(await (await page.request.get("/api/logbook/turns")).json()).toEqual(originalState);
+});
+
+test.describe("legacy crew sheet timezone", () => {
+  test.use({ timezoneId: "UTC" });
+
+  test("legacy crew wall times use the sheet zone without inventing a Jonas changeover", async ({ page }) => {
+    await seed(page);
+    const crew = (id: string, day: string) => ({
+      id,
+      name: id,
+      nationality: "",
+      role: "",
+      embarkationDateTime: `2026-11-${day}T15:51`,
+      disembarkationDateTime: `2026-11-${day}T21:51`,
+      embarkationPosition: "",
+      disembarkationPosition: "",
+    });
+    const sheet = (day: string, title: string) => ({
+      ...structuredClone(sampleLogSheets[0]),
+      id: `legacy-nov-${day}`,
+      title,
+      boatId: sampleBoats[0].id,
+      route: {
+        from: "Port",
+        to: "Port",
+        departed: `2026-11-${day}T15:51:00+01:00`,
+        arrived: `2026-11-${day}T21:51:00+01:00`,
+      },
+      lines: [],
+      crew: day === "16" ? [crew("Jonas", day), crew("Test2", day)] : [crew("Jonas", day)],
+    });
+    const response = await page.request.put("/api/logbook/import", {
+      headers,
+      data: {
+        boats: sampleBoats,
+        crewMembers: [crew("Jonas", "16"), crew("Test2", "16")],
+        sheets: [sheet("16", "Tag 3 vom Törn"), sheet("17", "Tag 4 vom Törn")],
+      },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    await page.reload();
+    await expect(page.locator(".turn-card")).toHaveCount(1);
+    await page.getByRole("button", { name: "Split at date and time", exact: true }).click();
+    const suggestion = page.locator(".turn-editor .turn-suggestion");
+    await expect(suggestion).toHaveCount(1);
+    await expect(suggestion).toContainText("15:51");
+    await expect(suggestion).toContainText("UTC+01:00");
+    await expect(suggestion).toContainText("Tag 4 vom Törn");
+    await expect(suggestion).toContainText("Crew leaving: Test2");
+    await expect(suggestion).not.toContainText("Crew joining:");
+    await expect(suggestion).not.toContainText("Jonas");
+    await expect(suggestion).not.toContainText("16:51");
+    await suggestion.getByRole("radio").check();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-11-17T15:51");
+    await page.getByRole("button", { name: "Preview changes", exact: true }).click();
+    const preview = page.locator('.turn-editor [aria-live="polite"] > p');
+    await expect(preview).toHaveCount(2);
+    for (const portion of await preview.all()) await expect(portion).toContainText("Jonas");
+
+    // The legacy assignment has no zone; editing it must retain the route's +01:00.
+    await page.goto("/details/legacy-nov-17");
+    await expect(page.getByRole("heading", { name: "Tag 4 vom Törn", exact: true })).toBeVisible();
+    await page.getByLabel("Choose date and time: Crew 1 From datetime", { exact: true }).fill("2026-11-17T16:00");
+    await expect.poll(async () => {
+      const book = await (await page.request.get("/api/logbook")).json();
+      return book.sheets.find((sheet: { id: string }) => sheet.id === "legacy-nov-17")
+        ?.crew.find((member: { id: string }) => member.id === "Jonas")?.embarkationDateTime;
+    }).toBe("2026-11-17T16:00:00+01:00");
+  });
+});
+
+
+test("estimated allocation markers stay with their own crew, mileage and duration values", async ({ page }) => {
+  await seed(page);
+  for (const scenario of [
+    { name: "Exact", crew: false, mileage: false, duration: false },
+    { name: "Crew only", crew: true, mileage: false, duration: false },
+    { name: "Mileage only", crew: false, mileage: true, duration: false },
+    { name: "Duration only", crew: false, mileage: false, duration: true },
+    { name: "All categories", crew: true, mileage: true, duration: true },
+  ]) {
+    await test.step(scenario.name, async () => {
+      const departed = "2026-11-17T15:51:00+01:00";
+      const arrived = "2026-11-17T21:51:00+01:00";
+      const member = { ...structuredClone(sampleLogSheets[0].crew[0]), id: "estimate-crew", name: "Test sailor",
+        embarkationDateTime: scenario.crew ? "" : departed,
+        disembarkationDateTime: scenario.crew ? "" : arrived };
+      const sheet = { ...structuredClone(sampleLogSheets[0]), id: "estimated-sheet", title: scenario.name,
+        boatId: sampleBoats[0].id, route: { from: "Port", to: "Port", departed, arrived }, crew: [member],
+        lines: [
+          { ...structuredClone(sampleLogSheets[0].lines[0]), id: "departure", time: departed,
+            logNm: 0, sailMiles: 0, motorMiles: 0, engineHours: {} },
+          { ...structuredClone(sampleLogSheets[0].lines[0]), id: "arrival", time: arrived,
+            logNm: 0, sailMiles: scenario.mileage ? 12 : 0, motorMiles: 0,
+            engineHours: scenario.duration ? { "main-engine": 0.5 } : {} },
+        ] };
+      const imported = await page.request.put("/api/logbook/import", {
+        headers, data: { boats: sampleBoats, crewMembers: [member], sheets: [sheet] },
+      });
+      expect(imported.ok(), await imported.text()).toBe(true);
+      const state = await (await page.request.get("/api/logbook/turns")).json();
+      const split = await page.request.put("/api/logbook/turns", {
+        headers, data: { revision: state.revision,
+          operation: { action: "split", turnId: state.turns[0].id, at: "2026-11-17T17:51:00Z" } },
+      });
+      expect(split.ok(), await split.text()).toBe(true);
+      await page.goto("/turns");
+      const cards = page.locator(".turn-card");
+      await expect(cards).toHaveCount(2);
+      for (const card of await cards.all()) {
+        await expect(card.locator(".turn-details")).toHaveCount(0);
+        await expect(card.locator(":scope > p").filter({ hasText: "Estimated allocation" })).toHaveCount(0);
+        for (const [row, estimated] of [["crew", scenario.crew], ["mileage", scenario.mileage], ["duration", scenario.duration]] as const) {
+          const markers = card.locator(`.turn-${row}-info dd .turn-estimate-marker`);
+          await expect(markers).toHaveCount(estimated ? 1 : 0);
+          if (estimated) await expect(markers).toHaveText("Estimated allocation");
+        }
+        await expect(card.locator(".turn-estimate-marker")).toHaveCount(Number(scenario.crew) + Number(scenario.mileage) + Number(scenario.duration));
+        await card.getByRole("button", { name: "Show turn logsheets", exact: true }).click();
+        await expect(card.locator(".turn-details small").filter({ hasText: /^Estimated allocation$/ })).toHaveCount(0);
+        await expect(card.locator(".turn-details .turn-estimate-marker")).toHaveCount(scenario.mileage ? 1 : 0);
+      }
+    });
+  }
 });

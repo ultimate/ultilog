@@ -23,6 +23,44 @@ export function turnTime(value: string): number {
       : `${normalized.length === 10 ? normalized + "T00:00:00" : normalized}Z`,
   );
 }
+/** Resolve legacy crew wall times using invocation-local sheet evidence and cache. */
+function createCrewTime(sheet: LogSheet): (value: string) => number {
+  // Keep source order so equally near evidence retains the existing tie break.
+  const offsets = (sources: string[]) => sources.flatMap((source) => {
+      const offset = source.trim().match(/(Z|[+-]\d{2}:\d{2})$/)?.[1];
+      if (!offset) return [];
+      const wall = turnTime(source.trim().slice(0, -offset.length));
+      return Number.isFinite(wall) ? [{ offset, wall }] : [];
+    });
+  // Crew wall times follow the route context even when logs use another zone.
+  const routeEvidence = offsets([sheet.route.departed, sheet.route.arrived]);
+  const evidence = routeEvidence.length
+    ? routeEvidence : offsets(sheet.lines.map((line) => line.time));
+  const cache = new Map<string, number>();
+  return (value) => {
+    if (cache.has(value)) return cache.get(value)!;
+    let time = turnTime(value);
+    if (Number.isFinite(time) && !/(?:Z|[+-]\d{2}:\d{2})$/.test(value.trim())) {
+      // Compare wall times, including offset changes during a sheet, without
+      // depending on the machine timezone or another sheet.
+      let nearest: (typeof evidence)[number] | undefined;
+      let distance = Infinity;
+      for (const item of evidence) {
+        const nextDistance = Math.abs(item.wall - time);
+        if (nextDistance < distance) {
+          nearest = item;
+          distance = nextDistance;
+        }
+      }
+      if (nearest) {
+        const normalized = value.replace(/,\s*/, "T").trim();
+        time = turnTime(`${normalized.length === 10 ? normalized + "T00:00:00" : normalized}${nearest.offset}`);
+      }
+    }
+    cache.set(value, time);
+    return time;
+  };
+}
 const stamp = (value: number) => new Date(value).toISOString();
 export function sheetInterval(sheet: LogSheet) {
   const times = sheet.lines
@@ -227,7 +265,7 @@ export function turnSuggestions(
   const records = sheets
     .flatMap((sheet) => {
       const range = sheetInterval(sheet);
-      return range ? [{ sheet, ...range }] : [];
+      return range ? [{ sheet, ...range, crewTime: createCrewTime(sheet) }] : [];
     })
     .sort((a, b) => a.start - b.start || a.sheet.id.localeCompare(b.sheet.id));
   const candidates = new Map<number, TurnSuggestion>();
@@ -288,8 +326,10 @@ export function turnSuggestions(
         coveredUntil = record.end;
         coveredDate = endDate(record);
       }
-      const roster = boatChanged ? prior : rosterPrior.get(record.sheet.boatId);
-      if (roster && (boatChanged || roster.end <= record.start))
+      // Overlapping boats are independent snapshots, not a crew handover.
+      const roster = boatChanged && prior.end <= record.start
+        ? prior : rosterPrior.get(record.sheet.boatId);
+      if (roster && roster.end <= record.start)
         add(record.start, record.sheet.id, ["crew"],
           aboard(roster, roster.end, true), aboard(record, record.start));
     }
@@ -297,7 +337,7 @@ export function turnSuggestions(
     if (!previous || record.end > previous.end)
       rosterPrior.set(record.sheet.boatId, record);
     const events = [...new Set(record.sheet.crew.flatMap((member) => [
-      turnTime(member.embarkationDateTime), turnTime(member.disembarkationDateTime),
+      record.crewTime(member.embarkationDateTime), record.crewTime(member.disembarkationDateTime),
     ]).filter((at) => at > record.start && at < record.end))].sort((a, b) => a - b);
     for (let i = 0; i < events.length; i++) {
       const at = events[i];
@@ -324,8 +364,8 @@ export function turnSuggestions(
 
   function aboard(record: (typeof records)[number], time: number, beforeEnd = false) {
     return record.sheet.crew.filter((member) => {
-      const start = turnTime(member.embarkationDateTime),
-        end = turnTime(member.disembarkationDateTime);
+      const start = record.crewTime(member.embarkationDateTime),
+        end = record.crewTime(member.disembarkationDateTime);
       const from = Number.isFinite(start) ? start : record.start;
       const point = record.start === record.end;
       return (beforeEnd && !point ? time > from : time >= from) &&
@@ -368,6 +408,7 @@ export function turnPortions(
 ): TurnPortion[] {
   const range = sheetInterval(sheet);
   if (!range) return [];
+  const crewTime = createCrewTime(sheet);
   const matching = state.turns.filter((turn) =>
     overlaps(
       range.start,
@@ -403,7 +444,7 @@ export function turnPortions(
       range.end > range.start
         ? Math.max(0, end - start) / (range.end - range.start)
         : 1;
-    let estimated = false;
+    let estimatedMileage = false, estimatedDuration = false;
     const sums = {
       totalMiles: 0,
       sailMiles: 0,
@@ -431,11 +472,15 @@ export function turnPortions(
       sums.sailMiles += share * (line.sailMiles ?? (hours ? 0 : delta));
       sums.motorMiles += share * (line.motorMiles ?? (hours ? delta : 0));
       sums.motorHours += share * hours;
-      if (previous && isLogLineMotionInterval(previous, line, threshold))
+      const motion = previous && isLogLineMotionInterval(previous, line, threshold);
+      if (motion)
         sums.motionDurationMinutes += (share * Math.max(0, at - from)) / 60000;
-      if (share > 0 && share < 1) estimated = true;
+      if (share > 0 && share < 1) {
+        if (delta || line.sailMiles || line.motorMiles) estimatedMileage = true;
+        if (hours || motion) estimatedDuration = true;
+      }
     });
-    return { start, end, fraction, sums, estimated };
+    return { start, end, fraction, sums, estimatedMileage, estimatedDuration };
   });
   return matching.map((turn, index) => {
     const weight = weights[index];
@@ -446,13 +491,18 @@ export function turnPortions(
             ? (metrics.overallDurationMinutes ?? 0)
             : metrics[key];
         const sum = weights.reduce((sum, item) => sum + item.sums[key], 0);
-        if (!sum && total && matching.length > 1) weight.estimated = true;
+        if (!sum && total && matching.length > 1) {
+          if (key === "totalMiles" || key === "sailMiles" || key === "motorMiles")
+            weight.estimatedMileage = true;
+          else if (key === "motionDurationMinutes" || key === "motorHours")
+            weight.estimatedDuration = true;
+        }
         return [key, total * (sum ? weight.sums[key] / sum : weight.fraction)];
       }),
     ) as Omit<TurnAllocation, "turnId" | "crewIds">;
     const crew = sheet.crew.filter((member) => {
-      const start = turnTime(member.embarkationDateTime),
-        end = turnTime(member.disembarkationDateTime);
+      const start = crewTime(member.embarkationDateTime),
+        end = crewTime(member.disembarkationDateTime);
       const a = Math.max(
           range.start,
           Number.isFinite(start) ? start : range.start,
@@ -479,14 +529,16 @@ export function turnPortions(
       start: stamp(weight.start),
       end: stamp(weight.end),
       partial: matching.length > 1,
-      estimated: !override && weight.estimated,
+      estimated: !override && (weight.estimatedMileage || weight.estimatedDuration),
+      estimatedMileage: !override && weight.estimatedMileage,
+      estimatedDuration: !override && weight.estimatedDuration,
       estimatedCrew:
         !override &&
         matching.length > 1 &&
         crew.some(
           (member) =>
-            !Number.isFinite(turnTime(member.embarkationDateTime)) ||
-            !Number.isFinite(turnTime(member.disembarkationDateTime)),
+            !Number.isFinite(crewTime(member.embarkationDateTime)) ||
+            !Number.isFinite(crewTime(member.disembarkationDateTime)),
         ),
       review: Boolean(correction && !valid),
     };
@@ -728,6 +780,7 @@ export function filteredTurnPortions(
   const from = fromDate ? turnTime(fromDate) : -Infinity;
   const to = toDate ? turnTime(toDate) + 86400000 : Infinity;
   if (from >= to) return [];
+  const crewTime = createCrewTime(sheet);
   const result: TurnPortion[] = [];
   for (const part of parts) {
     const start = Math.max(turnTime(part.start), from),
@@ -797,11 +850,11 @@ export function filteredTurnPortions(
         (member) =>
           part.crewIds.includes(member.id) &&
           overlaps(
-            Number.isFinite(turnTime(member.embarkationDateTime))
-              ? turnTime(member.embarkationDateTime)
+            Number.isFinite(crewTime(member.embarkationDateTime))
+              ? crewTime(member.embarkationDateTime)
               : turnTime(part.start),
-            Number.isFinite(turnTime(member.disembarkationDateTime))
-              ? turnTime(member.disembarkationDateTime)
+            Number.isFinite(crewTime(member.disembarkationDateTime))
+              ? crewTime(member.disembarkationDateTime)
               : turnTime(part.end),
             start,
             end,
@@ -815,7 +868,10 @@ export function filteredTurnPortions(
       end: stamp(end),
       crewIds,
       partial: true,
-      estimated: part.estimated || clipped.estimated,
+      estimated: Boolean(part.estimatedMileage || clipped.estimatedMileage ||
+        part.estimatedDuration || clipped.estimatedDuration),
+      estimatedMileage: Boolean(part.estimatedMileage || clipped.estimatedMileage),
+      estimatedDuration: Boolean(part.estimatedDuration || clipped.estimatedDuration),
     });
   }
   return result;
