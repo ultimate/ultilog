@@ -6,6 +6,16 @@ import { I18nProvider } from "../../app/lib/i18n";
 const point = (label: string, value = 10) => ({ label, totalNm: value, sailNm: value, motorNm: 0, overallMinutes: value * 60, motionMinutes: value * 60, motorMinutes: 0 });
 
 describe("dashboard chart baseline", () => {
+  it.each([
+    [10, 4, 3, 30],
+    [0.5, 0.1, 0.2, 40],
+    [0, 0, 0, 0],
+  ])("shows motor miles as a share of %s total miles", (totalNm, sailNm, motorNm, expected) => {
+    const stats: DashboardStats = { totalNm, sailNm, motorNm, durationMinutes: 0, motionDurationMinutes: 0, motorHours: 0, sailingDays: 0, daysAtSea: 0, sheets: 0, boats: 0, timeline: [], boatDistribution: [] };
+    const markup = renderToStaticMarkup(<I18nProvider><DashboardPanel stats={stats} /></I18nProvider>);
+    expect(markup).toContain(`<small>${expected}%`);
+  });
+
   it("keeps empty data empty", () => {
     expect(buildMonthlyTimeline([])).toEqual([]);
   });

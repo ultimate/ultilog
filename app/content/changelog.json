@@ -80,6 +80,16 @@
     }
   },
   {
+    "id": "fix-log-line-order-and-motor-share",
+    "category": "fix",
+    "title": {
+      "en": "Keep log entries in place when editing without a time change and show the correct share of motor miles",
+      "de": "Logbucheinträge bei Änderungen ohne Zeitänderung an ihrer Position behalten und den Anteil der Motormeilen korrekt anzeigen",
+      "fr": "Conserver la position des entrées modifiées sans changement d’heure et afficher la part correcte des milles au moteur",
+      "it": "Mantenere la posizione delle voci modificate senza cambiare l’orario e mostrare la quota corretta di miglia a motore"
+    }
+  },
+  {
     "id": "fix-notification-banners-and-profile-picture-preview",
     "category": "fix",
     "title": {
