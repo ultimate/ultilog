@@ -2435,7 +2435,7 @@ img.entity-image--preview {
 .app-shell[data-theme="dark"] .log-lines-table td.scanner-warning-field.acknowledged { background: var(--surface-muted); color: var(--subtle); }
 /* Keep chart labels on a solid center rather than over bright chart segments. */
 .app-shell[data-theme="dark"] .dashboard-pie {
-  background: radial-gradient(closest-side, var(--surface-strong) 65%, transparent 66%), conic-gradient(var(--blue) 0 var(--first), #58b7ff var(--first) 100%);
+  background: radial-gradient(closest-side, var(--surface-strong) 65%, transparent 66%), conic-gradient(var(--blue) 0 var(--first), #58b7ff var(--first) var(--classified), var(--subtle) var(--classified) 100%);
   box-shadow: none;
 }
 .app-shell[data-theme="dark"] .license-status-pie {

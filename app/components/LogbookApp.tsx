@@ -85,7 +85,7 @@ import { calculateLogbookStatistics } from "../domain/logbook/logbook-statistics
 import { activeBoats } from "../domain/boats/boat-policy";
 import { readScannerUploadResponse } from "../lib/logbook-scanner/upload-response";
 import { lineFormToLogLine } from "../domain/log-lines/log-line-form";
-import { sortLogLinesByTime } from "../domain/log-lines/log-line-order";
+import { linesAfterSave } from "../domain/log-lines/log-line-order";
 import { calculateSmartNavigationFields, calculateTrackedMotionFields, previousSheetLogMiles, type TimedCoordinate } from "../domain/log-lines/smart-line";
 import type { MeteoLogLineAutofill, MeteoSourceRemarkPart } from "../domain/meteo";
 import { ModuleTabs, type ActiveView } from "../templates/ModuleTabs";
@@ -1378,13 +1378,7 @@ export function LogbookApp({
       ...currentLogbook,
       sheets: currentLogbook.sheets.map((sheet) => {
         if (sheet.id !== activeSheet.id) return sheet;
-        const lines =
-          draft.isNew && !previousLine
-            ? [...sheet.lines, line]
-            : sheet.lines.map((candidate) =>
-                candidate.id === draftId ? line : candidate,
-              );
-        return withCalculatedSheetMetrics({ ...sheet, lines: sortLogLinesByTime(lines) }, preferences.motionStationaryThresholdNm);
+        return withCalculatedSheetMetrics({ ...sheet, lines: linesAfterSave(sheet.lines, line) }, preferences.motionStationaryThresholdNm);
       }),
     };
     const nextSheet = nextLogbook.sheets.find((sheet) => sheet.id === activeSheet.id)!;

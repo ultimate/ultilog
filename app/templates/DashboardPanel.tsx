@@ -17,9 +17,11 @@ export function DashboardPanel({ stats, onboardingChecklist }: DashboardPanelPro
   const { t } = useI18n();
   const [visibleMiles, setVisibleMiles] = useState<Record<MilesSeries, boolean>>({ sail: true, motor: true, total: true, monthlySail: true, monthlyMotor: true });
   const [visibleHours, setVisibleHours] = useState<Record<HoursSeries, boolean>>({ overall: true, motion: true, motor: true, monthlyOverall: true, monthlyMotion: true, monthlyMotor: true });
-  const total = Math.max(stats.totalNm, 1);
-  const sailPct = Math.round((stats.sailNm / total) * 100);
-  const motorPct = Math.max(0, 100 - sailPct);
+  const share = (miles: number) => stats.totalNm > 0 ? (miles / stats.totalNm) * 100 : 0;
+  const sailShare = share(stats.sailNm);
+  const motorShare = share(stats.motorNm);
+  const sailPct = Math.round(sailShare);
+  const motorPct = Math.round(motorShare);
   const monthlyTimeline = useMemo(() => buildMonthlyTimeline(stats.timeline), [stats.timeline]);
   const milesChart = buildMilesChart(monthlyTimeline);
   const hoursChart = buildHoursChart(monthlyTimeline);
@@ -87,7 +89,7 @@ export function DashboardPanel({ stats, onboardingChecklist }: DashboardPanelPro
         <article className="compliance-summary">
           <h3>{t("dashboard.distribution")}</h3>
           <div className="dashboard-pies">
-            <div className="dashboard-pie" style={{ "--first": `${sailPct}%` } as React.CSSProperties}><strong>{sailPct}%</strong><span>{t("dashboard.sailMiles")}</span></div>
+            <div className="dashboard-pie" style={{ "--first": `${sailShare}%`, "--classified": `${sailShare + motorShare}%` } as React.CSSProperties}><strong>{sailPct}%</strong><span>{t("dashboard.sailMiles")}</span></div>
             <div className="dashboard-boat-pie" aria-hidden="true"><svg viewBox="0 0 180 180">{boatPieSegments.map((item) => <circle key={item.boatName} cx="90" cy="90" r="70" pathLength="100" style={{ stroke: item.color, strokeDasharray: `${item.percent} ${100 - item.percent}`, strokeDashoffset: item.offset }} />)}</svg></div>
             <dl>{boatPieSegments.map((item) => <div key={item.boatName}><dt><span style={{ background: item.color }} />{item.boatName}</dt><dd>{Math.round(item.percent)}% · {formatMiles(item.totalNm)} nm</dd></div>)}</dl>
           </div>
