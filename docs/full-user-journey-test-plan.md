@@ -4,7 +4,7 @@ Source: [issue #47 — testing testing testing](https://github.com/ultimate/ulti
 
 ## Execution and traceability
 
-Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants, the [Turns regressions](#uj-13), and the [other focused feature checks](#uj-14) independently with focused fixtures.
+Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants, the [Turns regressions](#uj-13), the [other focused feature checks](#uj-14), and the [historical regressions](#uj-15) independently with focused fixtures.
 
 Each table row is one executable step with a checkpoint before moving on. For focused checks, seed the prerequisites instead of repeating earlier browser steps. Each step lists its recommended implementation level. **E2E** means browser, app server, and real test persistence. **UI** means a browser or component with controlled responses. **API** means HTTP or route-handler contracts, including response status and payload. **Integration** means real interactions between server modules and test storage or an external-service adapter. **Unit** means pure rules and calculations. Keep assertions for business-rule permutations at the focused levels listed in the tables.
 
@@ -496,6 +496,128 @@ Use two live sessions for the owner and a separate verified viewer. Publish two 
 | <a id="uj-14-08-01"></a>UJ-14-08-01 | Delete the account in the first owner session with the correct password and exact DELETE confirmation. Reload a private sheet in the second session. | The second session can no longer read the account or its private sheet. | E2E + integration |
 | <a id="uj-14-08-02"></a>UJ-14-08-02 | Open both recorded URLs in fresh anonymous and verified viewer contexts and read their shared API resources. | All four views show the unavailable state and each corresponding API read returns 404 without sheet data. | API + E2E |
 | <a id="uj-14-08-03"></a>UJ-14-08-03 | Read the viewer's independent data and inspect the disposable database for the deleted owner's sheets and tracked licenses. | Viewer data remains accessible. The deleted owner's sheets and license records are absent. | Integration |
+
+<a id="uj-15"></a>
+## UJ-15 · Historical regressions
+
+Run each case independently. These cases come from confirmed fixes in the issue, PR and commit history. Reuse existing coverage where it asserts the same trigger and result.
+
+
+<a id="uj-15-01"></a>
+### UJ-15-01 · New forms inherit the previous entity
+
+[Issue #481](https://github.com/ultimate/ultilog/issues/481), [fix PR #486](https://github.com/ultimate/ultilog/pull/486). Reuse [form navigation E2E](../tests/e2e/form-navigation.spec.ts).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-01-01"></a>UJ-15-01-01 | Open a saved boat with a linked sheet, then select New boat. Repeat after opening a saved crew member. | Each new form opens blank and displays no prior entity's sheet list, deletion warning or destructive actions. | E2E |
+| <a id="uj-15-01-02"></a>UJ-15-01-02 | Refresh each create URL and use Back and Forward between saved and creation routes. | The form for each route shows the matching entity or a fresh draft. The original assignments and IDs stay intact. | E2E |
+
+<a id="uj-15-02"></a>
+### UJ-15-02 · New-sheet cancellation and draft isolation
+
+[Issue #377](https://github.com/ultimate/ultilog/issues/377), [fix PR #486](https://github.com/ultimate/ultilog/pull/486). Reuse [form navigation E2E](../tests/e2e/form-navigation.spec.ts).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-02-01"></a>UJ-15-02-01 | Open New sheet and cancel it. Open an existing sheet with recorded lines. Repeat using browser Back from the create route. | The saved sheet displays its full detail and lines each time. The create form is gone. | E2E |
+| <a id="uj-15-02-02"></a>UJ-15-02-02 | Start an unsaved line on Sheet A, open Sheet B and return via browser history. | The draft does not appear on Sheet B. Returning to Sheet A restores only its own draft. | E2E |
+
+<a id="uj-15-03"></a>
+### UJ-15-03 · Overlapping line saves and assignment replacement
+
+[Fix PR #457](https://github.com/ultimate/ultilog/pull/457), [line-save commit](https://github.com/ultimate/ultilog/commit/e4cb711), [SQLite crew replacement commit](https://github.com/ultimate/ultilog/commit/6790892).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-03-01"></a>UJ-15-03-01 | Delay a new-row save response, edit that row while it is pending and save again. Release the response and reload. | There is one persisted row for the draft, with the latest value and no duplicate editor. | E2E + integration |
+| <a id="uj-15-03-02"></a>UJ-15-03-02 | On SQLite, replace a sheet's assignments from skipper/Alex to Sam/skipper and then clear them using distinct fixture IDs. Read the other owner's sheet after each change. | The saved list matches each submitted order and ends empty. The other owner's assignments remain intact. | Integration |
+
+<a id="uj-15-04"></a>
+### UJ-15-04 · Menu language reverts after an unrelated preference save
+
+[Issue #456](https://github.com/ultimate/ultilog/issues/456), [fix PR #455](https://github.com/ultimate/ultilog/pull/455), [preference race fix](https://github.com/ultimate/ultilog/commit/33949b1).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-04-01"></a>UJ-15-04-01 | With English saved, switch to German from the desktop menu. Open Profile, change an unrelated preference and reload. Repeat at mobile width. | Both selectors show German. The unrelated preference saves and the UI remains German after reload. | E2E |
+| <a id="uj-15-04-02"></a>UJ-15-04-02 | Control the profile response timing so an older profile response arrives after the menu language changes. | The older response cannot replace the newer selection. On an actual failed language save, the UI restores the last saved language. | UI |
+
+<a id="uj-15-05"></a>
+### UJ-15-05 · Scanner warning acknowledgment on touch
+
+[Fix commit](https://github.com/ultimate/ultilog/commit/df9865b). Reuse [scanner E2E](../tests/e2e/logbook-scanner.spec.ts).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-05-01"></a>UJ-15-05-01 | Use a touch viewport and a deterministic scanner draft with one active field warning. Tap the highlighted cell and select Acknowledge in the tooltip. | The tooltip action works, the active count becomes zero and the normal highlight disappears. | UI |
+| <a id="uj-15-05-02"></a>UJ-15-05-02 | Enable Show acknowledged warnings, tap the same field and select Mark as unacknowledged. | The warning is active again, its highlight returns and the underlying line count and values stay intact. | UI |
+
+<a id="uj-15-06"></a>
+### UJ-15-06 · Logsheet date boundaries and filtered map
+
+[Issue #407](https://github.com/ultimate/ultilog/issues/407), [fix PR #432](https://github.com/ultimate/ultilog/pull/432), [filter fix commit](https://github.com/ultimate/ultilog/commit/627b0e6).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-06-01"></a>UJ-15-06-01 | Use a From and To date of July 5 with a passage overlapping local midnight, a July 5 daytime passage and a July 6-only passage. Inspect the result list and fullscreen map. | The overlapping and daytime passages appear in both surfaces. The July 6-only passage appears in neither. | UI + unit |
+| <a id="uj-15-06-02"></a>UJ-15-06-02 | On a later page, enter a reversed date range, correct it and then clear the date filter. | The reversed range shows validation. The corrected range starts at page one. Clearing restores all dates under the remaining filters. | UI |
+
+<a id="uj-15-07"></a>
+### UJ-15-07 · Share embed color picker crash
+
+[Fix PR #369](https://github.com/ultimate/ultilog/pull/369), [color picker fix commit](https://github.com/ultimate/ultilog/commit/c7d5427). Reuse [embed builder test](../tests/app/components-embed-code-builder.test.tsx).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-07-01"></a>UJ-15-07-01 | Open embed configuration for a public sheet. Set one color to #112233 and a second color to #ddeeff. Open the generated preview. | The builder remains usable. The generated URL contains embed mode and both selected colors, and the preview renders the shared sheet with the selected theme. | UI |
+
+<a id="uj-15-08"></a>
+### UJ-15-08 · Print remarks and mobile route map
+
+[Issue #381](https://github.com/ultimate/ultilog/issues/381), [fix PR #359](https://github.com/ultimate/ultilog/pull/359), [map and print fix commit](https://github.com/ultimate/ultilog/commit/d3ff19a).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-08-01"></a>UJ-15-08-01 | Open a sheet with a distinctive sheet-level remark and a two-point route at mobile width. Open its print view. | The route map stays usable within the viewport. The sheet-level remark appears in the print layout. | UI |
+
+<a id="uj-15-09"></a>
+### UJ-15-09 · License date editing and vessel-based counts
+
+[Fix PR #479](https://github.com/ultimate/ultilog/pull/479), [date and mileage fix commit](https://github.com/ultimate/ultilog/commit/130c97a). Extend [UJ-14-07](#uj-14-07).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-09-01"></a>UJ-15-09-01 | Enter a theory-exam date through the preference-aware control, commit it, reload, then clear the date and reload again with a frozen clock. | The date survives the first reload. Clearing persists a null reference date and restores the effective today fallback. | UI + API |
+| <a id="uj-15-09-02"></a>UJ-15-09-02 | Add motor-propelled mileage on a sailing vessel and sailing-propelled mileage on a motor vessel to the fixture. | For the Swiss sailing vessel requirement, the first miles count and the second do not. Propulsion and registered boat type are evaluated separately. | Unit |
+
+<a id="uj-15-10"></a>
+### UJ-15-10 · Crew list arrival at midnight
+
+[Fix commit](https://github.com/ultimate/ultilog/commit/de0c8ee).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-10-01"></a>UJ-15-10-01 | Open the profile of a crew member on a sheet from July 4 at 19:00 to July 5 at 00:00 local time. Compare with an otherwise identical fixture ending at 00:01. | The first range is displayed as July 4 only. The second range includes July 5. Neither display changes the stored timestamps. | UI |
+
+<a id="uj-15-11"></a>
+### UJ-15-11 · Legacy crew field read and resave
+
+[Fix commit](https://github.com/ultimate/ultilog/commit/dcbfb78). Reuse [crew repository test](../tests/app/lib/repositories/crew-repository.test.ts).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-11-01"></a>UJ-15-11-01 | Seed a synthetic legacy crew assignment with a double-encrypted name under the fixture owner's test key, then open the sheet. | The returned name is readable plaintext and refers to the same crew assignment. | Integration |
+| <a id="uj-15-11-02"></a>UJ-15-11-02 | Resave the assignment and read it again. | The name remains identical and the stored name needs only one decryption to recover the fixture value. | Integration |
+
+<a id="uj-15-12"></a>
+### UJ-15-12 · Turns regression provenance
+
+[Turn grouping and local-time fix](https://github.com/ultimate/ultilog/commit/860321c), [PR #493](https://github.com/ultimate/ultilog/pull/493). Reuse [Turns E2E](../tests/e2e/turns.spec.ts).
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-15-12-01"></a>UJ-15-12-01 | Exercise the fractional-offset split preview and crew changeover in UJ-13-02 with a browser in UTC. Open the filtered list for each turn. | Both preview results retain the sheet offset. The shared sheet has one row in the unfiltered list and each filtered view includes only its allocated portion. | E2E |
 
 ## Existing tests to reuse
 
