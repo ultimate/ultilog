@@ -61,7 +61,8 @@ test("returns from login to a filtered share and reviews a mixed batch of new co
     const firstCopyResponse = await page.request.post(`/api/shared/logbooks/${source.id}/${shared[0].id}/copy`, { headers, data: { destinationBoatId } });
     if (!firstCopyResponse.ok()) throw new Error(`Copy failed: HTTP ${firstCopyResponse.status()} ${await firstCopyResponse.text()}`);
     const firstCopy = await firstCopyResponse.json() as { id: string };
-    await test.step("UJ-12-20 rejects a second copy without confirmation", async () => {
+    // ../../docs/full-user-journey-test-plan.md#uj-12-20-02
+    await test.step("UJ-12-20-02 rejects a second copy without confirmation", async () => {
       const repeated = await page.request.post(`/api/shared/logbooks/${source.id}/${shared[0].id}/copy`, {
         headers,
         data: { destinationBoatId },

@@ -74,8 +74,9 @@ describe("CrewManagerPage turn groups", () => {
     expect(html).toContain("Dated passage</strong>");
   });
 
+  // ../../docs/full-user-journey-test-plan.md#uj-15-10-01
   it.each([["00:00", false], ["00:01", true]] as const)(
-    "UJ-15-10 displays a local arrival at %s on the correct day",
+    "UJ-15-10-01 displays a local arrival at %s on the correct day",
     (time, includesArrivalDay) => {
       const passage = sheet("Midnight passage", "2026-07-04");
       passage.route.arrived = `2026-07-05T${time}:00+02:00`;

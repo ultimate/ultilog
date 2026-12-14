@@ -126,7 +126,8 @@ describe("logbook scanner endpoint", () => {
     expect(mockedScanner).not.toHaveBeenCalled();
   });
 
-  it("UJ-14-05 rejects a missing image before invoking the provider or creating a draft", async () => {
+  // ../../../docs/full-user-journey-test-plan.md#uj-14-05-01
+  it("UJ-14-05-01 rejects a missing image before invoking the provider or creating a draft", async () => {
     mockedAuth.mockResolvedValueOnce(session);
     mockedReadLogbook.mockResolvedValueOnce(logbook);
     const formData = new FormData();
