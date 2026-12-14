@@ -14,10 +14,17 @@ name newly created branches with a prefix identifying the agent and a "/" (e.g.
 
 ## Validation
 
-Before creating or updating a PR with application or E2E test changes, run
-`npm run test:e2e:ci` in addition to the relevant unit tests, typecheck, and lint.
-Run a targeted E2E test while fixing a failure, then run the full E2E suite.
-Documentation-only changes do not require E2E tests.
+While iterating, run the smallest relevant check. For an E2E fix, run the
+affected Playwright spec or test.
+
+When changes are ready for a PR with application or E2E test changes, run
+`npm run test:e2e:ci` and the relevant unit tests, typecheck, and lint before
+creating or updating the PR. Reuse passing results for the same revision when
+the environment and test inputs are unchanged. Documentation-only changes do
+not require E2E tests.
+
+Record elapsed time for task setup and each required validation command in the
+PR description when measured. Use these timings to identify recurring delays.
 
 Check browser availability early. Prefer Playwright's matching Chromium installed
 with `npx playwright install --with-deps chromium` during environment setup. If
