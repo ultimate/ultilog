@@ -4,7 +4,7 @@ Source: [issue #47 — testing testing testing](https://github.com/ultimate/ulti
 
 ## Execution and traceability
 
-Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants independently with focused fixtures.
+Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants and the [Turns regressions](#uj-13) independently with focused fixtures.
 
 Each table row is one executable step with a checkpoint before moving on. For focused checks, seed the prerequisites instead of repeating earlier browser steps. Each step lists its recommended implementation level. **E2E** means browser, app server, and real test persistence. **UI** means a browser or component with controlled responses. **API** means HTTP or route-handler contracts, including response status and payload. **Integration** means real interactions between server modules and test storage or an external-service adapter. **Unit** means pure rules and calculations. Keep assertions for business-rule permutations at the focused levels listed in the tables.
 
@@ -110,6 +110,8 @@ Use the individual row IDs in Playwright `test.step` labels or test names. Link 
 
 <a id="uj-08"></a>
 ## UJ-08 · Manage Turns
+
+For shared sheets, estimates and saved grouping, see the [Turns regressions](#uj-13).
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
@@ -343,6 +345,61 @@ Use a verified viewer with an eligible destination boat. Give the viewer access 
 | <a id="uj-12-20-01"></a>UJ-12-20-01 | POST a create copy request with the destination boat ID. Record the returned copy ID. | The viewer acquires one draft sourced from the shared sheet. | API |
 | <a id="uj-12-20-02"></a>UJ-12-20-02 | Repeat the request for the same source and destination without allowDuplicate. | The response is 409 with duplicate_shared_copy and the prior copy ID. The viewer still has exactly one copy. | API |
 | <a id="uj-12-20-03"></a>UJ-12-20-03 | Open the public sheet as the viewer and start the copy flow again. Back out of the prompt for the existing copy. | The flow identifies the existing copy and cancelling leaves the viewer's sheet count unchanged. | UI |
+
+<a id="uj-13"></a>
+## UJ-13 · Turns behavior and regression priorities
+
+[PR #493](https://github.com/ultimate/ultilog/pull/493) defines a turn as a time interval. A single sheet can contribute to multiple turns. The highest-priority assertions are correct interval membership, conserved totals, and persistence of owner decisions. UJ-08 covers the connected journey. Run the fixtures below independently to exercise these rules. Reuse the existing [browser tests](../tests/e2e/turns.spec.ts), [turn domain tests](../tests/app/turns.test.ts), [timezone tests](../tests/app/turn-timezone.test.ts) and [database contracts](../tests/app/lib/db/logbook-database-contract.ts) where they already assert the outcome.
+
+<a id="uj-13-01"></a>
+### UJ-13-01 · Automatic grouping and split suggestions
+
+Use dated sheets in July 2026 at UTC+02:00. Boat A sails July 4, records a harbor-only sheet July 5, and sails July 6. Boat B first records July 8 at 08:00, leaving July 7 unrecorded. Add an undated sheet.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-13-01-01"></a>UJ-13-01-01 | Open Turns after creating the fixtures. | July 4–6 form one turn. July 8 starts a second turn. The undated sheet is listed as unassigned. | Unit + UI |
+| <a id="uj-13-01-02"></a>UJ-13-01-02 | In separate fixture runs, keep the boat unchanged across the July 7 gap, then put Boat B's sheet on July 7 so there is no gap. | A gap alone and a boat change alone each start a new turn. | Unit |
+| <a id="uj-13-01-03"></a>UJ-13-01-03 | In the original fixture merge both turns. Open Split and inspect the July 8 08:00 option. | The merged boundary remains available. One chronological row shows both boat change and recording gap, plus the relevant sheet and UTC+02:00. | E2E |
+| <a id="uj-13-01-04"></a>UJ-13-01-04 | Select that row, choose Continue, open Preview, then cancel. | The selected local time is prefilled. Preview shows two results. Cancelling preserves the saved merge and its revision. | E2E + API |
+| <a id="uj-13-01-05"></a>UJ-13-01-05 | Freeze the clock, then advance it past seven days after the latest recorded sailing time without writing another sheet. | Only the latest turn can show Ongoing. The marker expires while recorded-through and grouping remain intact. | Unit + UI |
+
+<a id="uj-13-02"></a>
+### UJ-13-02 · Overnight changeover within a single sheet
+
+Use July 4, 2026, 22:00 through July 5 04:00 at UTC+05:30 and run the browser in UTC. Enter cumulative mileage 0 NM at departure, 10 NM at July 5 00:30 and 30 NM at arrival. Model all mileage as sailing. The skipper stays aboard. Alex leaves and Sam joins at 00:30. Supply the skipper's whole-sheet participation once as explicit timestamps and once as legacy wall times.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-13-02-01"></a>UJ-13-02-01 | Open Split and inspect the crew change suggestions in both fixture variants. | One row at July 5 00:30 UTC+05:30 lists Alex leaving and Sam joining. Neither variant invents a skipper change. | Unit + UI |
+| <a id="uj-13-02-02"></a>UJ-13-02-02 | Select the suggested change. Edit the time to 00:45 and preview, then restore 00:30 and preview again. | Both resulting turns appear after each edit. The input keeps UTC+05:30 and the preview uses the sheet-local dates. | E2E |
+| <a id="uj-13-02-03"></a>UJ-13-02-03 | Apply the split at 00:30 and expand both turn cards. | Both turns reference the same sheet. The first includes Alex and the skipper, 10 NM and 150 recorded minutes. The second includes Sam and the skipper, 20 NM and 210 recorded minutes. The mileage has no estimate marker because the boundary matches a timed entry. | E2E + unit |
+| <a id="uj-13-02-04"></a>UJ-13-02-04 | Inspect the main list, then open each turn's filtered list and the three crew profiles. Compare the dashboard totals. | The main list shows the sheet once. Each filtered list reports its own portion totals. Alex and Sam see one turn each, the skipper sees two turns and one distinct sheet, and the dashboard totals 30 NM and 360 recorded minutes. | E2E + unit |
+| <a id="uj-13-02-05"></a>UJ-13-02-05 | Filter the earlier turn to the day of a separate later-only portion using a fixture whose split is exactly at local midnight. | The later-only date contributes no rows or totals to the earlier turn. The boundary instant belongs to the later interval. | Unit + UI |
+| <a id="uj-13-02-06"></a>UJ-13-02-06 | In a fresh fixture at UTC+05:30, add a crew member using the default assignment times. In separate runs record just one early departure or just one late arrival. | Default times retain the sheet offset and create no false change. Each lone departure or arrival yields a suggestion naming the member even though the rest of the roster stays aboard. | UI + unit |
+
+<a id="uj-13-03"></a>
+### UJ-13-03 · Estimates, correction rejection and invalidation
+
+Use a single 08:00–12:00 sailing sheet with a 0 NM entry at 08:00 and 20 NM at 12:00. Split at 10:00 with no entry at the boundary. Seed uncertain crew timing and movement evidence in separate variants to isolate each estimate category.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-13-03-01"></a>UJ-13-03-01 | Inspect the two portions immediately after splitting. Repeat with each estimate category isolated. | Interpolated mileage is 10 NM per portion. Crew, mileage and time markers appear independently where the corresponding data was estimated. Combined mileage is 20 NM and recorded duration is 240 minutes. | Unit + UI |
+| <a id="uj-13-03-02"></a>UJ-13-03-02 | Submit independent correction attempts with a negative mileage, total mileage summing to 19 NM, a missing portion, or crew assigned who are absent from the sheet. | Each update is rejected. A fresh read shows the same revision, portions and correction state. | Unit + API |
+| <a id="uj-13-03-03"></a>UJ-13-03-03 | Correct the split to 8 and 12 NM, adjusting both total and sailing mileage while conserving every other metric. Save and reload, then edit only the sheet remark. | The saved correction survives both actions and clears the markers for corrected quantities. The turn totals still sum to the sheet totals. | Integration + UI |
+| <a id="uj-13-03-04"></a>UJ-13-03-04 | Change the last log reading from 20 to 24 NM and reopen Turns. Repeat separately after a movement-threshold change. | Source changes invalidate the applicable correction and request review. With the changed reading, the recalculated portions sum to 24 NM; stale 8/12 values are no longer applied. | Integration + UI |
+
+<a id="uj-13-04"></a>
+### UJ-13-04 · Owner decisions, invalid operations and persistence
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-13-04-01"></a>UJ-13-04-01 | Rename the earlier turn, adjust an existing boundary within a shared sheet and reload. Edit a contributing sheet title, then merge with the next turn under a new name and add a dated sheet. | Boundary adjustment keeps both IDs and manual names. The source title edit leaves the manual name intact. The saved merge and chosen name survive the later sheet save. | E2E + integration |
+| <a id="uj-13-04-02"></a>UJ-13-04-02 | With three turns, attempt a merge between the first and third. Attempt a split exactly at a turn's start and a boundary adjustment outside its two neighboring turns. | Each action is rejected without changing the saved revision or interval definitions. | Unit + API |
+| <a id="uj-13-04-03"></a>UJ-13-04-03 | Read revision R in two sessions for one owner. Rename using R in one session and submit another mutation with R in the other. Refresh and retry with the current revision. | The stale operation returns 409 with revision_conflict, the first save remains visible, and the valid retry succeeds. | API + integration |
+| <a id="uj-13-04-04"></a>UJ-13-04-04 | Export a logbook with a manual split, merge, name and current correction. Import into a clean fixture for the same owner, and run a separate import of a legacy file without turn metadata. | Restored grouping, names and valid corrections match the export. The legacy import derives turns from the dated sheets. | SQLite/PostgreSQL integration |
+| <a id="uj-13-04-05"></a>UJ-13-04-05 | Copy a shared sheet into a second account with a different grouping. Open Turns in each account. | The copy participates in the recipient's grouping and the source owner's turn definitions remain unchanged. | Integration |
 
 ## Existing tests to reuse
 
