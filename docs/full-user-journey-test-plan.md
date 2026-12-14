@@ -6,15 +6,15 @@ Source: [issue #47 — testing testing testing](https://github.com/ultimate/ulti
 
 Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants independently with focused fixtures.
 
-Each step lists its recommended implementation level. **E2E** means browser, app server, and real test persistence. **UI** means a browser or component with controlled responses. **API** means HTTP or route-handler contracts, including response status and payload. **Integration** means real interactions between server modules and test storage or an external-service adapter. **Unit** means pure rules and calculations. Keep assertions for business-rule permutations at the focused levels listed in the tables.
+Each table row is one executable step with a checkpoint before moving on. For focused checks, seed the prerequisites instead of repeating earlier browser steps. Each step lists its recommended implementation level. **E2E** means browser, app server, and real test persistence. **UI** means a browser or component with controlled responses. **API** means HTTP or route-handler contracts, including response status and payload. **Integration** means real interactions between server modules and test storage or an external-service adapter. **Unit** means pure rules and calculations. Keep assertions for business-rule permutations at the focused levels listed in the tables.
 
-Use the IDs in Playwright `test.step` labels or test names and cite the repository path and fragment in the test source, for example `docs/full-user-journey-test-plan.md#uj-08-03`. Use lowercase fragments with the uppercase IDs shown in the tables. Preserve IDs when editing or moving steps.
+Use the individual row IDs in Playwright `test.step` labels or test names. Link to the matching lowercase fragment, for example `docs/full-user-journey-test-plan.md#uj-08-03-02` for applying a merge. The original anchors, such as `#uj-08-03`, still point to the first step of each procedure. Preserve IDs when editing or moving steps.
 
 ## Test environment and fixtures
 
 - Start the app with the existing [Playwright configuration](../playwright.config.ts) and a disposable SQLite database. Use an isolated database per run and keep PostgreSQL mapping and cascade parity in database integration checks. Start with the existing `npm run test:e2e:ci` entry point.
 - Use a unique skipper name and two unique `example.test` addresses (initial and replacement), two distinct valid passwords, and a separate verified viewer account. Route SMTP to a local test mailbox and retrieve messages by recipient and purpose. Follow the real verification URL through the browser. Keep credentials, verification URLs and synthetic personal data out of shared traces and logs.
-- Use a synthetic primary crew profile and a distinct navigator. Create a sailing boat with two distinguishable engines. Prepare a manual passage with explicit offsets, departure and arrival times, valid positions, and cumulative log readings of 0 and 20 NM. Mark the passage as sailing and assign the skipper and navigator with explicit participation times. Use a second, consecutive interval for the scanned draft with two rows and zero logged mileage. Both sheets should fall within the selected license window. Expected combined mileage is 20 NM.
+- Use skipper name `Harbor Test Skipper`, navigator name `Harbor Test Navigator`, and boat name `Harbor Test Sailboat`, each with the run suffix. Set engine names and labels to `Port Engine` / `Port` and `Starboard Engine` / `Starboard`. Use synthetic crew address and certificate values. Create a sailing boat with two distinguishable engines. Prepare a manual passage with explicit offsets, departure and arrival times, valid positions, and cumulative log readings of 0 and 20 NM. Mark the passage as sailing and assign the skipper and navigator with explicit participation times. Set the license reference date to 2026-07-01. The manual passage runs from 2026-07-04 09:00 to 12:00 at UTC+02:00, from Test Harbor to Test Anchorage. Use 43.30° N, 5.35° E at departure and 43.05° N, 5.65° E at arrival. The scanned draft runs from 12:00 to 14:00 at the same offset, with two rows, zero logged mileage and a missing latitude warning on the first row. Use 43.05° N as the correction. Use 12:00 local time as the split boundary. Both sheets should fall within the selected license window. Expected combined mileage is 20 NM.
 - Intercept `/api/logbook/scanner` and use deterministic scan data per the [scanner testing guidance](../README.md#logbook-scanner). For the connected journey, create the fixture-derived draft for the current account through the real sheet and line APIs from the test harness before fulfilling the intercepted response with its ID. Let normal logbook reads, review edits and subsequent steps hit the real server. Independently test scanner-to-database creation through the scanner route with the provider mocked.
 - Wait on user-visible state or relevant responses. Retain step IDs in failure output and collect Playwright traces on failure with test-only data. Dispose of the database and mailbox even on failure. Use independent fixtures for retryable focused checks.
 
@@ -23,112 +23,291 @@ Use the IDs in Playwright `test.step` labels or test names and cite the reposito
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-01-01"></a>UJ-01-01 | Open Register and submit the skipper name, initial email and valid password. | Registration leads to the check-email screen and a verification message arrives for the initial address. | E2E + mail integration |
-| <a id="uj-01-02"></a>UJ-01-02 | From the check-email screen, choose Continue to app before confirming email. | The skipper can reach onboarding, Verify email is pending, and the account has one primary crew profile with empty boat and sheet lists. | E2E |
+| <a id="uj-01-01"></a><a id="uj-01-01-01"></a>UJ-01-01-01 | Open /register. | Name, email, password and confirmation fields are available. | E2E |
+| <a id="uj-01-01-02"></a>UJ-01-01-02 | Enter the skipper name and initial address. Fill both password fields with the initial password. | The form is ready to submit. | E2E |
+| <a id="uj-01-01-03"></a>UJ-01-01-03 | Submit the form. | The browser opens the check-email screen for the initial address. | E2E |
+| <a id="uj-01-01-04"></a>UJ-01-01-04 | Read the mailbox for the initial address. | One verification message contains a link to the test app. | Mail integration |
+| <a id="uj-01-02"></a><a id="uj-01-02-01"></a>UJ-01-02-01 | Select Continue to app on the check-email screen. | The skipper lands in the authenticated app with Verify email pending. | E2E |
+| <a id="uj-01-02-02"></a>UJ-01-02-02 | Open Crew manager. | Exactly one crew profile exists and is identified as the primary profile. | E2E |
+| <a id="uj-01-02-03"></a>UJ-01-02-03 | Open Boat manager, then Logsheet list. | Both lists are empty. | E2E |
 
 <a id="uj-02"></a>
 ## UJ-02 · Confirm email and start onboarding
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-02-01"></a>UJ-02-01 | Open the initial verification link from the mailbox and return to the authenticated app. | Confirmation succeeds and the Verify email task completes after profile refresh. | E2E + mail integration |
-| <a id="uj-02-02"></a>UJ-02-02 | Follow the compliance task and read the compliance information, then return to onboarding. | The compliance task completes. Crew, personalization, boat and sheet tasks remain pending until their corresponding actions. | E2E + unit for detection |
+| <a id="uj-02-01"></a><a id="uj-02-01-01"></a>UJ-02-01-01 | Open the verification link from UJ-01 in the skipper's browser. | The verification page reports success. | E2E |
+| <a id="uj-02-01-02"></a>UJ-02-01-02 | Return to the app and refresh the profile by reloading. | Verify email is complete in onboarding. | E2E |
+| <a id="uj-02-02"></a><a id="uj-02-02-01"></a>UJ-02-02-01 | Open Compliance using the onboarding task link. | The compliance view loads and displays the compliance information. | E2E |
+| <a id="uj-02-02-02"></a>UJ-02-02-02 | Return to onboarding and reload. | Read compliance is complete. Personalization, crew, first boat and first sheet are pending. | E2E |
 
 <a id="uj-03"></a>
 ## UJ-03 · Change settings and credentials
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-03-01"></a>UJ-03-01 | Change theme to dark and set a nondefault date or time format. Reload and open a date-bearing view once a sheet exists. | Dark theme survives reload, Personalize view completes, and the selected format renders consistently on the sheet. | E2E + unit for formatting |
-| <a id="uj-03-02"></a>UJ-03-02 | Change the account email using the current password. Open the new verification link. | Profile shows the replacement email and a pending verification state before confirmation. The replacement mailbox receives the link and confirmation restores verified status. | E2E + mail integration |
-| <a id="uj-03-03"></a>UJ-03-03 | Change the password. In a fresh context, try the old email with the new password and the new email with the old password, then sign in with both new values. | Both obsolete combinations fail and the current combination opens the same skipper account with saved preferences. | E2E + integration for session invalidation |
-| <a id="uj-03-04"></a>UJ-03-04 | Explicitly log out and open a private app route. Sign in again with the new credentials. | The signed-out browser is directed to login and private data is inaccessible. The new sign-in restores access. | E2E |
+| <a id="uj-03-01"></a><a id="uj-03-01-01"></a>UJ-03-01-01 | Open Profile and select the dark theme. | The app switches to dark theme. | E2E |
+| <a id="uj-03-01-02"></a>UJ-03-01-02 | Choose a different date or time format and reload. | The theme and format controls retain the selections. Personalize view is complete. | E2E |
+| <a id="uj-03-02"></a><a id="uj-03-02-01"></a>UJ-03-02-01 | Enter the replacement address and initial password in the email change form and submit. | Profile shows the replacement address as unverified. | E2E |
+| <a id="uj-03-02-02"></a>UJ-03-02-02 | Read the replacement mailbox. | A verification message for the replacement address contains a link to the test app. | Mail integration |
+| <a id="uj-03-02-03"></a>UJ-03-02-03 | Open the replacement link and reload the app. | The replacement address is verified and Verify email is complete. | E2E |
+| <a id="uj-03-03"></a><a id="uj-03-03-01"></a>UJ-03-03-01 | In Profile, fill current password with the initial password and both new-password fields with the replacement password. Submit. | The password change succeeds. | E2E |
+| <a id="uj-03-03-02"></a>UJ-03-03-02 | In fresh browser contexts, submit the old address with the replacement password and the replacement address with the initial password. | Both attempts show invalid credentials and establish no authenticated session. | E2E |
+| <a id="uj-03-03-03"></a>UJ-03-03-03 | Sign in with the replacement address and replacement password. | The same skipper account opens with the saved theme and format. | E2E |
+| <a id="uj-03-04"></a><a id="uj-03-04-01"></a>UJ-03-04-01 | Use the app's logout action. | The browser returns to the signed-out view. | E2E |
+| <a id="uj-03-04-02"></a>UJ-03-04-02 | Navigate directly to a private module URL captured before logout. | The browser goes to login and displays no private logbook data. | E2E |
+| <a id="uj-03-04-03"></a>UJ-03-04-03 | Sign in again with the replacement credentials. | The skipper can open the private module again. | E2E |
 
 <a id="uj-04"></a>
 ## UJ-04 · Manage primary and additional crew
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-04-01"></a>UJ-04-01 | Edit the primary crew name, nationality, role, address and certificate. Reopen it after saving. | Values persist on the existing primary profile and Complete primary crew is complete. | E2E |
-| <a id="uj-04-02"></a>UJ-04-02 | Create a separate navigator and reopen it. | Both profiles appear once with their distinct values. The navigator is available for sheet assignment. | E2E + API for crew CRUD |
+| <a id="uj-04-01"></a><a id="uj-04-01-01"></a>UJ-04-01-01 | Open the primary profile in Crew manager. Enter the synthetic name, nationality, role, address and certificate. | The five edited values are visible in the form. | E2E |
+| <a id="uj-04-01-02"></a>UJ-04-01-02 | Save and reopen the primary profile. | All five values persist and exactly one profile is marked primary. | E2E |
+| <a id="uj-04-01-03"></a>UJ-04-01-03 | Return to onboarding. | Complete primary crew is complete. | E2E |
+| <a id="uj-04-02"></a><a id="uj-04-02-01"></a>UJ-04-02-01 | Select New crew, fill the navigator's name, nationality and role, and save. | Crew manager lists the navigator once alongside the primary profile. | E2E |
+| <a id="uj-04-02-02"></a>UJ-04-02-02 | Reload and reopen the navigator profile. | Saved values persist and the navigator has a different ID from the primary profile. | E2E |
 
 <a id="uj-05"></a>
 ## UJ-05 · Create a boat with engines
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-05-01"></a>UJ-05-01 | Create the sailing boat with registration, flag and home port, and add two named engines with distinct details. Save and reopen. | The boat and both engines retain their values, the boat is selectable for a new sheet, and Create first boat completes. | E2E |
-| <a id="uj-05-02"></a>UJ-05-02 | Swap the engines using the reorder controls and reload. | The revised order survives reload and each engine retains its own details. | E2E, covered in part by [technical-log.spec.ts](../tests/e2e/technical-log.spec.ts) |
+| <a id="uj-05-01"></a><a id="uj-05-01-01"></a>UJ-05-01-01 | Select New boat. Enter the fixture name, registration, flag and home port, and choose Sail as the boat type. | The boat form shows the selected identity and type. | E2E |
+| <a id="uj-05-01-02"></a>UJ-05-01-02 | Add two engines. Give them distinct names and labels, then select Create boat. | The boat appears once in Boat manager. | E2E |
+| <a id="uj-05-01-03"></a>UJ-05-01-03 | Reopen the boat and inspect its engine list. | Both engines retain their names, labels and initial order. | E2E |
+| <a id="uj-05-01-04"></a>UJ-05-01-04 | Return to onboarding. | Create first boat is complete. | E2E |
+| <a id="uj-05-02"></a><a id="uj-05-02-01"></a>UJ-05-02-01 | Use the reorder arrow for the second engine and save. | The second engine appears first. | E2E |
+| <a id="uj-05-02-02"></a>UJ-05-02-02 | Reload and reopen the boat. | The saved order and each engine's original details persist. | E2E |
 
 <a id="uj-06"></a>
 ## UJ-06 · Create and use a manual logsheet
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-06-01"></a>UJ-06-01 | Create a sheet for the boat with the fixture route, departure and arrival times and explicit offsets. | The sheet opens as a draft, is listed once under the correct boat, and Create first logsheet completes. The checklist reflects completion of all six tasks. | E2E |
-| <a id="uj-06-02"></a>UJ-06-02 | Assign the skipper and navigator, add the fixture log lines and enter an engine check and passage remark. Reload the sheet. | Crew roles and times, coordinates, log readings, check values and remarks persist. The route map shows the saved positions in order. | E2E + unit for ordering and route metrics |
-| <a id="uj-06-03"></a>UJ-06-03 | Open print preview and inspect the print layout for the sheet. | The print view shows the selected sheet, its recorded rows and print headers. Interactive controls are hidden in print media. | UI, reuse [logbook-printing.spec.ts](../tests/e2e/logbook-printing.spec.ts) |
+| <a id="uj-06-01"></a><a id="uj-06-01-01"></a>UJ-06-01-01 | In Logsheet list select New sheet, enter the fixture title and select the saved boat. | The form shows the correct boat. | E2E |
+| <a id="uj-06-01-02"></a>UJ-06-01-02 | Enter the departure and arrival positions, local times and both UTC offsets from the fixture. Save. | The browser opens the new draft detail with the correct route and times in the preferred display format. | E2E |
+| <a id="uj-06-01-03"></a>UJ-06-01-03 | Return to the list and then to onboarding. | The draft is listed once. Onboarding shows completion of all six tasks. | E2E |
+| <a id="uj-06-02"></a><a id="uj-06-02-01"></a>UJ-06-02-01 | Open the manual draft and assign the primary profile as skipper and the navigator as crew. Enter the fixture embarkation and disembarkation times and save. | Both assignments appear with their corresponding times. | E2E |
+| <a id="uj-06-02-02"></a>UJ-06-02-02 | Add the departure row with its timestamp, coordinates and 0 NM reading. Add the arrival row with its timestamp, coordinates and 20 NM reading. | Both rows are visible in chronological order with distinct positions. | E2E |
+| <a id="uj-06-02-03"></a>UJ-06-02-03 | Add an engine check and a distinctive passage remark, save and reload. | Both assignments, both rows, the check and the remark persist. | E2E |
+| <a id="uj-06-02-04"></a>UJ-06-02-04 | Inspect the route map on the sheet. | The route connects the two saved positions in chronological order. | E2E |
+| <a id="uj-06-03"></a><a id="uj-06-03-01"></a>UJ-06-03-01 | Open the sheet's print action and emulate print media. | The selected sheet title, recorded rows and print header are visible. | UI |
+| <a id="uj-06-03-02"></a>UJ-06-03-02 | Inspect editor controls in print media. | Editing controls are hidden. | UI |
 
 <a id="uj-07"></a>
 ## UJ-07 · Import and review a scanned logsheet
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-07-01"></a>UJ-07-01 | Open Scan / Import, choose the fixture photo and accept the privacy notice. | Upload is disabled before consent. After confirmation, the scanning state appears and one scan request is submitted. | E2E with scan interception |
-| <a id="uj-07-02"></a>UJ-07-02 | Return the ID of the fixture-derived draft and let the browser open it. | The new sheet opens with the fixture's extracted route and rows, draft status, and the verification notice and warning at the expected field. The manual sheet still exists. | E2E + scanner route integration |
-| <a id="uj-07-03"></a>UJ-07-03 | Correct the flagged field and save. Reopen the sheet from the list. | The correction persists, the resolved warning clears, and the scanned sheet is available for the next steps. | E2E + unit for warning resolution |
+| <a id="uj-07-01"></a><a id="uj-07-01-01"></a>UJ-07-01-01 | From Logsheet list choose Scan / Import, then Import photos. Select the fixture image and the saved boat in the scan configuration. | The configuration appears and Continue and upload is disabled before consent. | E2E |
+| <a id="uj-07-01-02"></a>UJ-07-01-02 | Check the privacy consent and select Continue and upload. | Scanning progress appears and exactly one scanner request is captured. | E2E |
+| <a id="uj-07-02"></a><a id="uj-07-02-01"></a>UJ-07-02-01 | Create the fixture-derived sheet and rows using the test harness, then return the draft ID in the intercepted scan response. | The browser navigates to that draft's detail URL. | E2E |
+| <a id="uj-07-02-02"></a>UJ-07-02-02 | Inspect route fields, rows and the warning for the missing latitude. | The draft has the expected extraction and the warning points to the intended row and field. A logbook read still lists the manual sheet. | E2E |
+| <a id="uj-07-03"></a><a id="uj-07-03-01"></a>UJ-07-03-01 | Enter the fixture latitude in the warned row and save the row. | The field shows the corrected latitude and its missing-field warning clears. | E2E |
+| <a id="uj-07-03-02"></a>UJ-07-03-02 | Return to the list and reopen the scanned draft. | The corrected latitude persists and the resolved warning stays cleared. | E2E |
 
 <a id="uj-08"></a>
 ## UJ-08 · Manage Turns
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-08-01"></a>UJ-08-01 | Open Turns with the two fixture intervals. Rename the turn containing the manual passage and reload. | The turn shows the expected sheet portions, boat and crew, and the new name persists. | E2E |
-| <a id="uj-08-02"></a>UJ-08-02 | Choose Split, select the fixture boundary between the intervals, review the preview and apply it. | Two turns show the expected boundaries and portions. Combined allocated mileage equals the original fixture total. | E2E + unit for partitioning and allocation |
-| <a id="uj-08-03"></a>UJ-08-03 | Open the later turn's filtered sheet list, return to Turns, merge it with the earlier turn, and reload. | The filtered list includes the later sheet. After merge, one turn contains both portions and the total mileage is preserved. | E2E + integration for saved turn state |
+| <a id="uj-08-01"></a><a id="uj-08-01-01"></a>UJ-08-01-01 | Open Turns and expand the turn containing the manual passage. | The turn includes both fixture intervals, the saved boat, assigned crew and 20 NM total. | E2E |
+| <a id="uj-08-01-02"></a>UJ-08-01-02 | Use Rename, enter the fixture turn name, save and reload. | The name persists on the turn containing the same two intervals. | E2E |
+| <a id="uj-08-02"></a><a id="uj-08-02-01"></a>UJ-08-02-01 | Choose Split, select the fixture boundary between the sheets and open Preview. | The preview shows two turns with the intended boundary and portions. | E2E |
+| <a id="uj-08-02-02"></a>UJ-08-02-02 | Select Apply. | Two turns are saved and their combined mileage remains 20 NM. | E2E |
+| <a id="uj-08-03"></a><a id="uj-08-03-01"></a>UJ-08-03-01 | Open View sheets for the later turn. | The filtered list contains the scanned sheet and excludes the earlier manual sheet. | E2E |
+| <a id="uj-08-03-02"></a>UJ-08-03-02 | Return to Turns and choose Merge with previous on the later turn. Review the preview and apply. | One turn contains both sheet portions and totals 20 NM. | E2E |
+| <a id="uj-08-03-03"></a>UJ-08-03-03 | Reload Turns. | The merged state persists. | E2E |
 
 <a id="uj-09"></a>
 ## UJ-09 · Share a logsheet
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-09-01"></a>UJ-09-01 | Confirm that an anonymous browser cannot read the manual sheet before it is shared. Set master data and log lines to Public, and keep skipper, crew and remarks Private. Save and capture the generated share URL. | The sheet starts private and the selected audience settings persist after saving. | E2E |
-| <a id="uj-09-02"></a>UJ-09-02 | Open the captured URL in an anonymous browser. Inspect the view and shared API response. | The title and public rows are available in read-only form. Private crew and remarks are absent from both the view and payload. Preserve the exact URL and sheet ID for UJ-11. | E2E + API for response projection |
+| <a id="uj-09-01"></a><a id="uj-09-01-01"></a>UJ-09-01-01 | Request the manual sheet's shared resource anonymously before enabling sharing. | The resource returns 404. | API |
+| <a id="uj-09-01-02"></a>UJ-09-01-02 | In the sheet's sharing settings set master data and log lines to Public. Set skipper, crew and remarks to Private and save. | The settings persist after reopening the panel and a share URL is available. | E2E |
+| <a id="uj-09-01-03"></a>UJ-09-01-03 | Record the full share URL and owner and sheet identifiers from the shared resource. | UJ-09-02 and UJ-11-03 can reuse the exact same resource identifiers. | E2E |
+| <a id="uj-09-02"></a><a id="uj-09-02-01"></a>UJ-09-02-01 | Open the saved URL in a fresh anonymous browser context. | The title and rows are visible in read-only form. Crew identities and the distinctive private remark are absent. | E2E |
+| <a id="uj-09-02-02"></a>UJ-09-02-02 | Read the corresponding shared resource anonymously. | The payload contains the public rows and omits the private crew and remarks data. | API |
 
 <a id="uj-10"></a>
 ## UJ-10 · Track a license
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-10-01"></a>UJ-10-01 | In Compliance, add the Swiss Hochseeausweis sailing license and set its reference date for the qualifying passage fixture. Open its checklist. | The selected license, reference date, manual requirements and computed progress are visible. Miles on sailing boats (`ch-7-a-2-1`) shows 20 NM achieved, 1,000 NM required and 980 NM remaining. | E2E + unit for eligibility, date windows and mileage |
-| <a id="uj-10-02"></a>UJ-10-02 | Mark one manual requirement complete and reload. | The selection, reference date and completion survive reload, and the automatic mileage result is unchanged. | E2E + API for saved compliance state |
+| <a id="uj-10-01"></a><a id="uj-10-01-01"></a>UJ-10-01-01 | In Compliance select the Swiss Hochseeausweis sailing license and open its checklist. | The license card and its requirements appear once. | E2E |
+| <a id="uj-10-01-02"></a>UJ-10-01-02 | Set the fixture reference date and commit the field. | The card shows the saved date. Miles on sailing boats (ch-7-a-2-1) shows 20 NM achieved, 1,000 NM required and 980 NM remaining. | E2E |
+| <a id="uj-10-02"></a><a id="uj-10-02-01"></a>UJ-10-02-01 | Check a manual requirement on the license card. | The requirement displays as complete and mileage stays at 20 NM. | E2E |
+| <a id="uj-10-02-02"></a>UJ-10-02-02 | Reload Compliance. | The license selection, reference date and manual completion persist. | E2E |
 
 <a id="uj-11"></a>
 ## UJ-11 · Delete account and verify the share disappears
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-11-01"></a>UJ-11-01 | Attempt account deletion with an incorrect current password, then open the share again. | Deletion is rejected, the skipper can still open their own data, and the public share still resolves. | E2E |
-| <a id="uj-11-02"></a>UJ-11-02 | Confirm deletion with the current password. Try signing in again with the replacement credentials. | Deletion succeeds, the skipper is signed out, and the deleted account cannot sign in or read private logbook data. | E2E + integration for account-owned data cleanup |
-| <a id="uj-11-03"></a>UJ-11-03 | Open the exact URL saved in UJ-09 from a fresh anonymous context and request its shared API resource. | The page shows the unavailable state without sheet data and the API returns 404. The same URL resolved before deletion. | E2E + API |
+| <a id="uj-11-01"></a><a id="uj-11-01-01"></a>UJ-11-01-01 | In Profile, enter an incorrect current password and type `DELETE` in the confirmation field. Submit the Delete account form. | The app reports the password rejection and the skipper remains signed in. | E2E |
+| <a id="uj-11-01-02"></a>UJ-11-01-02 | Open the manual sheet as skipper and the captured share URL anonymously. | The skipper's draft and the published view are both still accessible. | E2E |
+| <a id="uj-11-02"></a><a id="uj-11-02-01"></a>UJ-11-02-01 | Return to Profile, enter the replacement password, type `DELETE` in the confirmation field, and submit the Delete account form. | Deletion succeeds and the skipper is signed out. | E2E |
+| <a id="uj-11-02-02"></a>UJ-11-02-02 | Try signing in with the replacement credentials and opening a private route. | Login fails and private data is inaccessible. | E2E |
+| <a id="uj-11-03"></a><a id="uj-11-03-01"></a>UJ-11-03-01 | Open the exact URL verified in UJ-09-02 from a fresh anonymous context. | The app shows the unavailable state with no sheet title or rows. | E2E |
+| <a id="uj-11-03-02"></a>UJ-11-03-02 | Request the same shared API resource verified in UJ-09-02. | The response is 404 and contains no sheet data. | API |
 
 <a id="uj-12"></a>
-## UJ-12 · Focused variants
+## UJ-12 · Validation, failure and recovery
 
-Each row is an independent case. Seed only the state needed for that case.
+Each procedure in this section starts with an independent fixture. Execute its rows in order and reset the fixture before re-running the procedure. Use the app origin for authenticated mutations. Read state after a rejected request to verify that no data changed.
+
+<a id="uj-12-01"></a>
+### UJ-12-01 · Registration and verification rejection
 
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
-| <a id="uj-12-01"></a>UJ-12-01 | Submit invalid registration and duplicate email cases. Confirm with expired, invalid and already-used verification tokens. | Invalid registration creates no new account. Token rejection leaves verification state unchanged. | API + integration |
-| <a id="uj-12-02"></a>UJ-12-02 | Try changing credentials with the wrong current password, changing email to an existing address, and choosing a weak password. Exercise password reset with a verified account and an expired or used reset link. | Rejected changes preserve the working credentials. A valid reset changes the password and invalidates prior sessions. Expired and used links are rejected. | API + integration |
-| <a id="uj-12-03"></a>UJ-12-03 | Manually complete an eligible onboarding task, then refresh. Try completing Verify email through the checklist before verification. | Eligible manual completion persists. The checklist offers no manual completion action for Verify email. | UI + unit |
-| <a id="uj-12-04"></a>UJ-12-04 | Exercise log-line edit, reorder and delete on a disposable sheet and retrieve it again. | Persisted order and values match the edits and the removed row is absent. Recomputed metrics reflect the remaining rows. | API + unit |
-| <a id="uj-12-05"></a>UJ-12-05 | Send an invalid image and simulate a provider failure, then retry with valid extraction. | Invalid input and provider failure yield recoverable errors without partial draft creation. The successful retry yields one reviewable draft. | API + integration, UI for recovery |
-| <a id="uj-12-06"></a>UJ-12-06 | Preview a split within a sheet and cancel. Apply an eligible boundary edit with a known allocation. | Cancel leaves saved turn state intact. Applying the edit persists the selected boundary and preserves total allocated mileage. | UI + unit + integration |
-| <a id="uj-12-07"></a>UJ-12-07 | Share master data with registered users and compare an anonymous reader with the independent viewer. Set the sheet back to Private and reopen both views. | Only the registered viewer can read the registered-only sheet. After revocation, both readers lose access. | API + UI |
-| <a id="uj-12-08"></a>UJ-12-08 | As the independent viewer, copy a sheet with all copy-required sections visible. Repeat with a required section hidden. | An eligible copy creates a separate draft owned by the viewer. The ineligible request creates no draft. | API + integration, UI for action availability |
-| <a id="uj-12-09"></a>UJ-12-09 | Vary license fixture dates and boat type, then remove the tracked license. | Eligibility and totals match the catalog filters for the chosen requirement. Removal persists and the license leaves the tracked list. | Unit + API |
-| <a id="uj-12-10"></a>UJ-12-10 | Delete a fixture account with multiple shared sheets and tracked licenses. Query its former shares and check an independent account's records. | Every original share is unavailable, account-owned records are removed, and the independent account retains its data. | Integration + API |
+| <a id="uj-12-01-01"></a>UJ-12-01-01 | Starting with an empty test mailbox, submit registration with a valid address and password but omit the name. | Registration is rejected. No account or verification message is created. | API |
+| <a id="uj-12-01-02"></a>UJ-12-01-02 | Supply a name and submit the valid fixture once. Repeat the identical registration. | Only one account exists. The duplicate request creates no additional primary profile. | API |
+| <a id="uj-12-01-03"></a>UJ-12-01-03 | For an unverified account, submit an invalid token and then a fixture token past its expiry. | Both requests fail and the account remains unverified. | Integration |
+| <a id="uj-12-01-04"></a>UJ-12-01-04 | Confirm with a fresh token, then submit that same token again. | The first request verifies the account. The replay is rejected and the verified timestamp stays the same. | Integration |
+
+<a id="uj-12-02"></a>
+### UJ-12-02 · Credential changes and password reset
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-02-01"></a>UJ-12-02-01 | Submit an email change with a wrong current password and then with a correct password and a second account's address. | Both changes fail. The initial address and verification state are retained and no replacement message is sent. | API |
+| <a id="uj-12-02-02"></a>UJ-12-02-02 | Submit a password change with a wrong current password, then with the correct current password and an invalid new password. | Both changes fail. The initial credentials still establish a session. | API |
+| <a id="uj-12-02-03"></a>UJ-12-02-03 | Request a reset for a verified account. Try an expired token, then complete the reset with a fresh mailbox link. | The expired token leaves the credentials unchanged. The fresh token changes the password and invalidates the old session. | Integration |
+| <a id="uj-12-02-04"></a>UJ-12-02-04 | Submit the used reset token again with another password. | The replay fails and the newly reset password still works. | Integration |
+
+<a id="uj-12-03"></a>
+### UJ-12-03 · Onboarding completion rules
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-03-01"></a>UJ-12-03-01 | Open onboarding for an unverified fixture and inspect Verify email. | No manual completion control is available for Verify email. | UI |
+| <a id="uj-12-03-02"></a>UJ-12-03-02 | Manually complete an eligible task and reload. | The eligible task stays complete and Verify email stays pending. | E2E |
+
+<a id="uj-12-04"></a>
+### UJ-12-04 · Log-line edits, ordering and deletion
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-04-01"></a>UJ-12-04-01 | Seed three ordered rows on a sheet. Update the middle row using its current revision. | The expected field and revision change while the other rows are unchanged. | API |
+| <a id="uj-12-04-02"></a>UJ-12-04-02 | Reorder the three IDs and fetch the sheet. | The returned sequence matches the submitted order. | API |
+| <a id="uj-12-04-03"></a>UJ-12-04-03 | Delete one row with its current revision and fetch again. | Exactly two rows remain in the relative order requested. | API |
+| <a id="uj-12-04-04"></a>UJ-12-04-04 | Calculate metrics for those two fixture rows. | Totals reflect the retained readings and propulsion inputs. | Unit |
+
+<a id="uj-12-05"></a>
+### UJ-12-05 · Scanner errors and retry
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-05-01"></a>UJ-12-05-01 | Submit a scan using an unsupported file type and inspect the sheet list. | The route rejects the upload and creates no draft. | API |
+| <a id="uj-12-05-02"></a>UJ-12-05-02 | Submit a supported image with the provider stubbed to fail. Read the sheet list again. | The route returns a scanner error and the count stays unchanged. | API + integration |
+| <a id="uj-12-05-03"></a>UJ-12-05-03 | Return the scanner error for one upload, then retry with the success fixture. | An error is visible and the user can retry. The successful response opens the fixture draft once. | UI |
+| <a id="uj-12-05-04"></a>UJ-12-05-04 | Submit the supported image to the scanner route with deterministic successful extraction. | Exactly one draft and its expected rows are persisted. | Integration |
+
+<a id="uj-12-06"></a>
+### UJ-12-06 · Turn preview cancellation and boundary edits
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-06-01"></a>UJ-12-06-01 | Open a turn spanning a fixture sheet and preview a split inside that sheet, then cancel. | The preview shows two portions. After cancellation the original turn stays visible. | UI |
+| <a id="uj-12-06-02"></a>UJ-12-06-02 | Reload, then apply a valid boundary edit using a fixture with known mileage allocation. | The cancelled preview had no persisted effects. The applied edit is saved and retains the original combined mileage. | Integration |
+
+<a id="uj-12-07"></a>
+### UJ-12-07 · Share audience and revocation
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-07-01"></a>UJ-12-07-01 | Set master data to Registered and open the share as both the anonymous visitor and the independent registered viewer. | The visitor cannot read the sheet. The registered viewer can read it. | API + UI |
+| <a id="uj-12-07-02"></a>UJ-12-07-02 | Set master data back to Private, then open both views again. | The original link is unavailable to both readers and their shared API responses contain no sheet data. | API + UI |
+
+<a id="uj-12-08"></a>
+### UJ-12-08 · Shared sheet copy eligibility
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-08-01"></a>UJ-12-08-01 | Make master data, log lines and technical log visible to the registered viewer. Copy the shared sheet as that viewer. | A distinct draft ID is returned and belongs to the viewer. | API |
+| <a id="uj-12-08-02"></a>UJ-12-08-02 | Hide technical log, then reopen the share and attempt a copy as the viewer. | The view offers no enabled copy action. The rejected request leaves the viewer's draft count unchanged. | API + UI |
+
+<a id="uj-12-09"></a>
+### UJ-12-09 · License eligibility and removal
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-09-01"></a>UJ-12-09-01 | Calculate the sailing mileage requirement with a qualifying sailing sheet and comparable sheets outside the date window and on a motor boat. | Only the in-window sailing sheet contributes to achieved mileage. | Unit |
+| <a id="uj-12-09-02"></a>UJ-12-09-02 | Remove the tracked fixture license and retrieve current compliance state. | The license is absent from the tracked list. | API |
+
+<a id="uj-12-10"></a>
+### UJ-12-10 · Account data and share cleanup
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-10-01"></a>UJ-12-10-01 | Seed two public sheets and a tracked license for the skipper, plus distinct data for an independent account. Delete the skipper with the valid current password. | The skipper and their owned data are removed. The independent account can still read its records. | Integration |
+| <a id="uj-12-10-02"></a>UJ-12-10-02 | Request both former public shares and the independent account's public fixture share. | Both former shares return 404. The independent share still resolves. | API |
+
+
+<a id="uj-12-11"></a>
+### UJ-12-11 · Missing registration name and mismatched passwords
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-11-01"></a>UJ-12-11-01 | Open Register. Fill a unique valid email and matching passwords but leave Name blank. Submit. | Name is reported as required and the form remains open without a registration request. | UI |
+| <a id="uj-12-11-02"></a>UJ-12-11-02 | Enter a name and replace the confirmation with a different value. Submit. | A password mismatch message appears and the form stays open. | UI |
+| <a id="uj-12-11-03"></a>UJ-12-11-03 | Restore the matching confirmation and submit. | The check-email screen appears for the new account. | E2E |
+
+<a id="uj-12-12"></a>
+### UJ-12-12 · Incomplete primary crew and missing crew name
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-12-01"></a>UJ-12-12-01 | Fill the primary crew profile with valid name, nationality, role and address. Leave Certificate empty, save and reopen onboarding. | The profile can be saved but Complete primary crew remains pending. | E2E |
+| <a id="uj-12-12-02"></a>UJ-12-12-02 | Enter a certificate and save. Return to onboarding. | The task now completes and only one primary crew profile exists. | E2E |
+| <a id="uj-12-12-03"></a>UJ-12-12-03 | Open New crew, leave Name blank, and submit. | Name is reported as required. No crew entry is added. | UI |
+
+<a id="uj-12-13"></a>
+### UJ-12-13 · Missing engine label
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-13-01"></a>UJ-12-13-01 | Open New boat, fill the boat name, add an engine and enter its name but leave its label blank. Select Create boat. | The label is required, the form retains entered values and no boat is added. | UI |
+| <a id="uj-12-13-02"></a>UJ-12-13-02 | Supply the missing label and submit, then reload Boat manager. | Exactly one boat exists with the expected engine name and label. | E2E |
+
+<a id="uj-12-14"></a>
+### UJ-12-14 · Missing sheet data and unknown boat
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-14-01"></a>UJ-12-14-01 | Start with a valid focused sheet payload, remove the crew array and submit it to the sheet create route. | The response is 400 with invalid_payload. The sheet count remains unchanged. | API |
+| <a id="uj-12-14-02"></a>UJ-12-14-02 | Restore the crew array and replace boatId with a valid-shaped ID absent from the skipper's boat list. Resubmit. | The response is 409 with missing_boat. No draft is created. | API |
+| <a id="uj-12-14-03"></a>UJ-12-14-03 | Replace boatId with the ID of the skipper's active boat and resubmit. | The draft is created once against that boat. | API |
+
+<a id="uj-12-15"></a>
+### UJ-12-15 · Stale sheet revision and retry
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-15-01"></a>UJ-12-15-01 | Read one editable draft twice, keeping both copies at the same revision. Change its title using the first copy. | The update succeeds and advances the revision. | API |
+| <a id="uj-12-15-02"></a>UJ-12-15-02 | Change the same title using the second copy with its stale revision. | The response is 409 with revision_conflict. The first update is still stored. | API |
+| <a id="uj-12-15-03"></a>UJ-12-15-03 | Read the current revision and retry the second edit using it. | The retry succeeds and a new read returns the retried title. | API |
+
+<a id="uj-12-16"></a>
+### UJ-12-16 · Invalid license reference date
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-16-01"></a>UJ-12-16-01 | Read the tracked license with its valid reference date, then submit an impossible date such as 2026-02-30. | The update returns 400 and a subsequent read still shows the original date. | API |
+| <a id="uj-12-16-02"></a>UJ-12-16-02 | Submit a valid replacement date and retrieve the license again. | The replacement persists. | API |
+
+<a id="uj-12-17"></a>
+### UJ-12-17 · Missing deletion password and invalid confirmation
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-17-01"></a>UJ-12-17-01 | With a fixture account and active public share, open Profile, type `DELETE` in the confirmation field, leave the password blank and submit the form. | The UI prevents deletion. The profile and share still resolve. | UI + API |
+| <a id="uj-12-17-02"></a>UJ-12-17-02 | Enter the correct password, replace the confirmation text with lowercase `delete` and submit. | The app prompts for the exact confirmation text and issues no deletion request. | UI |
+| <a id="uj-12-17-03"></a>UJ-12-17-03 | Reload Profile and reopen the same share anonymously. | The account still exists, the user remains signed in and the public share still resolves. | UI + API |
 
 ## Existing tests to reuse
 
