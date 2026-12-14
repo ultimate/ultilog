@@ -4,7 +4,7 @@ Source: [issue #47 — testing testing testing](https://github.com/ultimate/ulti
 
 ## Execution and traceability
 
-Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants and the [Turns regressions](#uj-13) independently with focused fixtures.
+Run [UJ-01](#uj-01) through [UJ-11](#uj-11) in order in one Playwright Chromium scenario. The same skipper creates the data, returns with changed credentials, publishes a sheet, and deletes the account. Keep a fresh anonymous context for the public-link checks and a separate registered viewer for the sharing audience checks. Run [UJ-12](#uj-12) variants, the [Turns regressions](#uj-13), and the [other focused feature checks](#uj-14) independently with focused fixtures.
 
 Each table row is one executable step with a checkpoint before moving on. For focused checks, seed the prerequisites instead of repeating earlier browser steps. Each step lists its recommended implementation level. **E2E** means browser, app server, and real test persistence. **UI** means a browser or component with controlled responses. **API** means HTTP or route-handler contracts, including response status and payload. **Integration** means real interactions between server modules and test storage or an external-service adapter. **Unit** means pure rules and calculations. Keep assertions for business-rule permutations at the focused levels listed in the tables.
 
@@ -400,6 +400,102 @@ Use a single 08:00–12:00 sailing sheet with a 0 NM entry at 08:00 and 20 NM at
 | <a id="uj-13-04-03"></a>UJ-13-04-03 | Read revision R in two sessions for one owner. Rename using R in one session and submit another mutation with R in the other. Refresh and retry with the current revision. | The stale operation returns 409 with revision_conflict, the first save remains visible, and the valid retry succeeds. | API + integration |
 | <a id="uj-13-04-04"></a>UJ-13-04-04 | Export a logbook with a manual split, merge, name and current correction. Import into a clean fixture for the same owner, and run a separate import of a legacy file without turn metadata. | Restored grouping, names and valid corrections match the export. The legacy import derives turns from the dated sheets. | SQLite/PostgreSQL integration |
 | <a id="uj-13-04-05"></a>UJ-13-04-05 | Copy a shared sheet into a second account with a different grouping. Open Turns in each account. | The copy participates in the recipient's grouping and the source owner's turn definitions remain unchanged. | Integration |
+
+<a id="uj-14"></a>
+## UJ-14 · Focused checks for the other major features
+
+Run each procedure with independent fixtures. These checks extend the connected journey where a successful save alone cannot establish the expected behavior.
+
+
+<a id="uj-14-01"></a>
+### UJ-14-01 · Authentication and session lifecycle
+
+Use two signed-in browser contexts for one verified skipper and a third context for a different account. Record each account's sheet IDs.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-01-01"></a>UJ-14-01-01 | Sign out from the first skipper context, then reload a private module in both skipper contexts. | The signed-out context goes to login. The other session can still read the skipper's sheets. | E2E |
+| <a id="uj-14-01-02"></a>UJ-14-01-02 | Change the skipper's password in the surviving context. Reuse a cookie captured before the change to read /api/profile and /api/logbook. | Both authenticated reads reject the old session. The independent account's session still works. | Integration + API |
+| <a id="uj-14-01-03"></a>UJ-14-01-03 | Open a private sheet URL in the signed-out browser. Sign in with the replacement password and reopen the original URL. | The browser redirects to login. The original sheet is accessible after signing in. The old password fails in a fresh context. | E2E |
+
+<a id="uj-14-02"></a>
+### UJ-14-02 · Onboarding evidence and account preferences
+
+Start with a new account and no manual task completions. Use two browser contexts for the same account.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-02-01"></a>UJ-14-02-01 | Visit Compliance and return to onboarding. With the default light theme and full navigation, inspect the task list. | The compliance task is complete and Personalize view is pending. | E2E |
+| <a id="uj-14-02-02"></a>UJ-14-02-02 | Select dark theme, reload in the other signed-in context, then restore the light theme with full navigation. | The other context initially shows dark and Personalize view complete. Returning to both defaults makes automatic personalization pending again. | E2E |
+| <a id="uj-14-02-03"></a>UJ-14-02-03 | Use a fixture sheet with a 14:05 local timestamp at UTC+02:00. Switch between 24-hour and 12-hour time preferences and reopen the sheet. | The timestamp renders as 14:05 and 2:05 PM respectively. The saved timestamp and its UTC offset are identical before and after. | UI + unit |
+
+<a id="uj-14-03"></a>
+### UJ-14-03 · Primary crew and referenced boat lifecycle
+
+Use two boats, one active sheet assigned to Boat A, the primary skipper and a distinct navigator. Record the sheet's boat and crew IDs before making changes.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-03-01"></a>UJ-14-03-01 | Open the primary crew profile and inspect the remove control. Then open New crew without saving. | Primary crew removal is disabled. Opening a blank form leaves the primary profile and existing assignments intact. | UI |
+| <a id="uj-14-03-02"></a>UJ-14-03-02 | Assign the navigator to the active sheet, setting explicit embarkation and disembarkation times. Reload the sheet and inspect Crew manager. | The navigator is listed once on the sheet with the entered times. The crew profile shows the associated sheet and its Delete button is disabled. | E2E |
+| <a id="uj-14-03-03"></a>UJ-14-03-03 | Attempt to delete Boat A using its current revision while the sheet still references it. | The response is 409 with referenced_boat_deleted. Boat A and the sheet's boat assignment are unchanged. | API |
+| <a id="uj-14-03-04"></a>UJ-14-03-04 | Archive Boat A and open New sheet. Attempt a create against Boat A through the sheet API. Reopen the original sheet. | Boat A is absent from the new-sheet selector. The API returns 409 with archived_boat_for_new_sheet. The original sheet still shows Boat A. | E2E + API |
+
+<a id="uj-14-04"></a>
+### UJ-14-04 · Manual sheet locking and incomplete imported data
+
+Seed a draft with one complete line and one imported line missing longitude. Use a known valid longitude of 5.65° E.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-04-01"></a>UJ-14-04-01 | Open the draft and inspect the incomplete-data alert. Attempt to lock the sheet. | The app identifies missing required line data and keeps the sheet in Draft. | UI |
+| <a id="uj-14-04-02"></a>UJ-14-04-02 | Submit a focused sheet update with status Locked and the current revision while the imported line is incomplete. | The response is 400 with invalid_payload. A fresh read shows the original Draft status, revision and rows. | API |
+| <a id="uj-14-04-03"></a>UJ-14-04-03 | Edit only the incomplete row, fill longitude and save. Lock the sheet and reload. | The warning clears, the longitude persists and the sheet reloads as Locked with row-edit actions unavailable. | E2E |
+
+<a id="uj-14-05"></a>
+### UJ-14-05 · Scanner input, recoverable data and review
+
+Use a registered skipper, an active boat, a supported fixture image and a mocked scanner provider. Record the sheet count before each independent attempt.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-05-01"></a>UJ-14-05-01 | Submit valid scan context with no image files. Repeat with a non-image file. Count calls to the provider stub. | Responses are 400 missing_files and 415 unsupported_file_type respectively. Neither request calls the provider or creates a draft. | API |
+| <a id="uj-14-05-02"></a>UJ-14-05-02 | Submit a valid image while the stub returns no readable content. Read the sheet list. | The response is 422 with no_readable_logbook_data. No draft or row is created. | API + integration |
+| <a id="uj-14-05-03"></a>UJ-14-05-03 | Retry with extraction containing a recognizable title and one row missing longitude. Open the resulting sheet. | Exactly one scanner draft is created, the recognized data is visible, and the row displays a warning for its missing longitude. | Integration + UI |
+| <a id="uj-14-05-04"></a>UJ-14-05-04 | Supply longitude, save and reload. Compare the draft with the scan fixture. | The corrected field persists, its warning clears, and other extracted values stay intact. | E2E |
+
+<a id="uj-14-06"></a>
+### UJ-14-06 · Sharing audience limits and independent copies
+
+Use a verified viewer, an anonymous reader, and a source sheet with distinct markers in remarks, crew and log lines. Use the saved URL throughout.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-06-01"></a>UJ-14-06-01 | Set master data to Public, then set skipper to Private and raise crew to Registered in the sharing form. | Skipper visibility is at least Registered after crew is raised. | UI + unit |
+| <a id="uj-14-06-02"></a>UJ-14-06-02 | Lower master data from Public to Registered while log lines are Public. Save and reopen the settings. Read the share from both reader contexts. | Dependent sections are capped at Registered. The verified viewer can read permitted sections. The anonymous reader receives no sheet data. | UI + API |
+| <a id="uj-14-06-03"></a>UJ-14-06-03 | Make the copy-required sections available and copy the sheet as the viewer. Change the copied draft's title and retrieve both sheets. | The viewer owns a distinct draft. The source title and source sheet data remain intact. | API |
+
+<a id="uj-14-07"></a>
+### UJ-14-07 · License eligibility and manual checklist boundaries
+
+Track the Swiss sailing license (ch-hochseeausweis-sail) and set July 5, 2026 as the theory-exam reference date. Seed sailing-boat passages of 20 NM on July 4 and 30 NM on July 5, and a motor-boat passage of 40 NM on July 5.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-07-01"></a>UJ-14-07-01 | Open the checklist and compare Miles on sailing boats with the after-theory-exam mileage requirement. | The first shows 50 NM achieved and 950 NM remaining. The second shows 30 NM achieved and 670 NM remaining. Motor-boat mileage contributes to neither total. | Unit + UI |
+| <a id="uj-14-07-02"></a>UJ-14-07-02 | Submit manual-requirement completion for the automatic mileage requirement ch-7-a-2-2. | The response is 400. The completion list and calculated mileage stay unchanged. | API |
+| <a id="uj-14-07-03"></a>UJ-14-07-03 | Mark a genuine manual requirement complete and reload. Uncheck it and reload again. | Each manual state persists and both automatic mileage values remain unchanged. | E2E |
+
+<a id="uj-14-08"></a>
+### UJ-14-08 · Account deletion across sessions and shares
+
+Use two live sessions for the owner and a separate verified viewer. Publish two owner sheets and record both public URLs. Give the viewer independent logbook data.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-14-08-01"></a>UJ-14-08-01 | Delete the account in the first owner session with the correct password and exact DELETE confirmation. Reload a private sheet in the second session. | The second session can no longer read the account or its private sheet. | E2E + integration |
+| <a id="uj-14-08-02"></a>UJ-14-08-02 | Open both recorded URLs in fresh anonymous and verified viewer contexts and read their shared API resources. | All four views show the unavailable state and each corresponding API read returns 404 without sheet data. | API + E2E |
+| <a id="uj-14-08-03"></a>UJ-14-08-03 | Read the viewer's independent data and inspect the disposable database for the deleted owner's sheets and tracked licenses. | Viewer data remains accessible. The deleted owner's sheets and license records are absent. | Integration |
 
 ## Existing tests to reuse
 
