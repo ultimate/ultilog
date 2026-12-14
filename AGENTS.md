@@ -33,9 +33,16 @@ entries.
 
 Features that belong to or substantially extend the full user journey must
 update both the [journey test plan](docs/full-user-journey-test-plan.md) and the
-automated user journey tests in the same PR. Link affected plan cases and steps
-from the tests. Keep the expected results and test levels current. See
-[issue #492](https://github.com/ultimate/ultilog/issues/492).
+automated user journey tests in the same PR. Keep the expected results and
+test levels current. See [issue #492](https://github.com/ultimate/ultilog/issues/492).
+
+Every automated user journey test must reference the matching case and step IDs
+in its source. Use a relative path to the test plan with the exact anchor beside
+the corresponding test or assertion, for example
+`../../docs/full-user-journey-test-plan.md#uj-11-03-02` from a file in
+`tests/e2e/`. For tests covering multiple steps, put each reference next to
+the action or assertion it describes. Verify that the links resolve when
+adding or updating tests.
 
 When a PR adds, changes, or removes full user journey tests, explicitly notify
 the PR reviewer in the PR description. Call out the affected scenarios and link
