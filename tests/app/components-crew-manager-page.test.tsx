@@ -74,6 +74,17 @@ describe("CrewManagerPage turn groups", () => {
     expect(html).toContain("Dated passage</strong>");
   });
 
+  it.each([["00:00", false], ["00:01", true]] as const)(
+    "UJ-15-10 displays a local arrival at %s on the correct day",
+    (time, includesArrivalDay) => {
+      const passage = sheet("Midnight passage", "2026-07-04");
+      passage.route.arrived = `2026-07-05T${time}:00+02:00`;
+      const html = render([passage]);
+      expect(html).toContain("04/07/2026");
+      expect(html.includes("05/07/2026")).toBe(includesArrivalDay);
+    },
+  );
+
   it("handles profiles without participating turns", () => {
     expect(render([])).toContain("No dated turns yet.");
   });

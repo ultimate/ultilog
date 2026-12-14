@@ -14,6 +14,7 @@ jobs:
     env:
       CREW_ENCRYPTION_MASTER_KEY: ${{ secrets.CREW_ENCRYPTION_MASTER_KEY }}
       TEST_POSTGRES_URL: postgres://ultilog:ultilog@localhost:5432/ultilog_test
+      RUN_LIVE_SCANNER_TESTS: "false"
 
     steps:
       - name: Check out repository
@@ -77,4 +78,6 @@ jobs:
         run: npm run build
 
       - name: Run e2e tests
+        env:
+          PLAYWRIGHT_USE_BUILT_APP: "true"
         run: npm run test:e2e:ci

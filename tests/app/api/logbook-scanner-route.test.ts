@@ -126,6 +126,20 @@ describe("logbook scanner endpoint", () => {
     expect(mockedScanner).not.toHaveBeenCalled();
   });
 
+  it("UJ-14-05 rejects a missing image before invoking the provider or creating a draft", async () => {
+    mockedAuth.mockResolvedValueOnce(session);
+    mockedReadLogbook.mockResolvedValueOnce(logbook);
+    const formData = new FormData();
+    formData.set("boatId", "boat-1");
+
+    const response = await POST(scannerRequest(formData));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: "missing_files" });
+    expect(mockedScanner).not.toHaveBeenCalled();
+    expect(mockedCreateLogSheetAggregate).not.toHaveBeenCalled();
+  });
+
   it("rejects non-image uploads", async () => {
     mockedAuth.mockResolvedValueOnce(session);
     mockedReadLogbook.mockResolvedValueOnce(logbook);
