@@ -37,6 +37,11 @@ automated user journey tests in the same PR. Link affected plan cases and steps
 from the tests. Keep the expected results and test levels current. See
 [issue #492](https://github.com/ultimate/ultilog/issues/492).
 
+When a PR adds, changes, or removes full user journey tests, explicitly notify
+the PR reviewer in the PR description. Call out the affected scenarios and link
+to the changed test files and relevant plan steps so the reviewer can assess
+the coverage. Update this notice when later commits change the journey tests.
+
 ## Pull requests
 
 Agents must include issue links in the pull request description whenever the
