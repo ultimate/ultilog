@@ -1,3 +1,5 @@
+import { localTimezoneOffset } from "../../lib/local-timezone-offset";
+export { localTimezoneOffset };
 import { normalizeIsoDate } from "../../lib/iso-date";
 
 const offsetPattern = /(Z|[+-]\d{2}:\d{2})$/;
@@ -26,15 +28,6 @@ export function timezoneOffsetFromStamp(value: string) {
   const match = value.match(offsetPattern);
   if (!match) return localTimezoneOffset();
   return match[1] === "Z" ? "+00:00" : match[1];
-}
-
-export function localTimezoneOffset(date = new Date()) {
-  const offsetMinutes = -date.getTimezoneOffset();
-  const sign = offsetMinutes >= 0 ? "+" : "-";
-  const absolute = Math.abs(offsetMinutes);
-  const hours = String(Math.floor(absolute / 60)).padStart(2, "0");
-  const minutes = String(absolute % 60).padStart(2, "0");
-  return `${sign}${hours}:${minutes}`;
 }
 
 export function isoDateTimeWithTimezone(dateTimeLocal: string, timezoneOffset: string) {

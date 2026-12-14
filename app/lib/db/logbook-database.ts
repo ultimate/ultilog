@@ -198,7 +198,7 @@ export abstract class LogbookDatabase implements QueryableDatabase {
       const persistedLineRows = prior ? await database.lines.findForSheet(prior.id) : [];
       const persistedLines = prior ? LogSheetsRepository.toLogbook([], [prior], [], persistedLineRows).sheets[0].lines : [];
       const effectiveLines = prior ? persistedLines : submittedLines;
-      if (sheet.status === "Locked" && prior?.status !== "Locked" && effectiveLines.some(line => !hasRequiredLogLineFields(line))) throw new LogbookValidationError("Date, time with timezone, latitude and longitude are required before locking.");
+      if (sheet.status === "Locked" && prior?.status !== "Locked" && effectiveLines.some(line => !hasRequiredLogLineFields(line, sheet.route))) throw new LogbookValidationError("Date, time with timezone, latitude and longitude are required before locking.");
       if (sheet.scannerWarnings?.some(warning => isActionableScannerWarning(warning) && !warning.acknowledgedAt)) sheet = { ...sheet, scannerWarningsDismissed: false };
       await database.sheets.upsert({ ...sheet, crew: [], lines: persistedLines }, ownerId, threshold);
       await database.crew.replaceAssignments(sheet.id, sheet.crew, ownerId);
@@ -446,7 +446,7 @@ export abstract class LogbookDatabase implements QueryableDatabase {
       });
       for (const member of crew) await database.crew.insertProfile(member, recipientId);
 
-      if (target?.status === "Locked" && lines.some(line => !hasRequiredLogLineFields(line))) {
+      if (target?.status === "Locked" && lines.some(line => !hasRequiredLogLineFields(line, source.route))) {
         throw new LogbookValidationError("Date, time with timezone, latitude and longitude are required before locking.");
       }
       const copied: LogSheet = {

@@ -278,7 +278,7 @@ export function LogbookDetailsPage(props: LogbookDetailsPageProps) {
     ["remarks", "Logsheet remarks"],
   ] as const;
   const showScannerDraftNotice = activeSheet.source === "scanner" && (activeScannerWarningCount > 0 || !activeSheet.scannerWarningsDismissed || showWarningHistory);
-  const incompleteLines = activeSheet.lines.some(line => !hasRequiredLogLineFields(line));
+  const incompleteLines = activeSheet.lines.some(line => !hasRequiredLogLineFields(line, activeSheet.route));
   const sharedSourceNotice = activeSheet.copyProvenance
     ? t("details.sharedSource.provenance")
       .replace("{owner}", activeSheet.copyProvenance.sourceOwnerName)

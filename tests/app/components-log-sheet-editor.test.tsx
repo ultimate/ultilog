@@ -99,6 +99,19 @@ describe("log sheet actions and warning review", () => {
     expect(root.root.findByProps({ id: "sheet-action-buttons" }).props.hidden).toBe(true);
     expect(button("Expand actions").props["aria-expanded"]).toBe(false);
   });
+  it("only warns about a time-only entry if other required data is missing", async () => {
+    const input = props();
+    const line = { ...sampleLogSheets[0].lines[0], time: "07:35" };
+    const render = (latitude: number | null) => (
+      <LogbookDetailsPage {...input} activeSheet={{ ...input.activeSheet, lines: [{ ...line, latitude }] }} />
+    );
+    const warning = () => root.root.findAllByProps({ role: "alert" }).some(node => node.children.join("").includes("latitude and longitude"));
+    await act(async () => { root = create(render(38.956)); });
+    expect(warning()).toBe(false);
+    await act(async () => root.update(render(null)));
+    expect(warning()).toBe(true);
+  });
+
   it("renders an optimistically inserted new line only once while its editor is open", async () => {
     const input = props();
     const line = sampleLogSheets[0].lines[0];

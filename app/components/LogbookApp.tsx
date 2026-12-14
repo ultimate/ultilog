@@ -85,6 +85,7 @@ import { calculateLogbookStatistics } from "../domain/logbook/logbook-statistics
 import { activeBoats } from "../domain/boats/boat-policy";
 import { readScannerUploadResponse } from "../lib/logbook-scanner/upload-response";
 import { lineFormToLogLine } from "../domain/log-lines/log-line-form";
+import { withSheetDate } from "../domain/log-lines/sheet-date";
 import { linesAfterSave } from "../domain/log-lines/log-line-order";
 import { calculateSmartNavigationFields, calculateTrackedMotionFields, previousSheetLogMiles, type TimedCoordinate } from "../domain/log-lines/smart-line";
 import type { MeteoLogLineAutofill, MeteoSourceRemarkPart } from "../domain/meteo";
@@ -1263,7 +1264,7 @@ export function LogbookApp({
   }
 
   async function updateActiveSheetStatus(status: LogSheet["status"]) {
-    if (status === "Locked" && (Object.values(lineForms).some(draft => draft.sheetId === activeSheet.id) || activeSheet.lines.some(line => !hasRequiredLogLineFields(line)))) {
+    if (status === "Locked" && (Object.values(lineForms).some(draft => draft.sheetId === activeSheet.id) || activeSheet.lines.some(line => !hasRequiredLogLineFields(line, activeSheet.route)))) {
       setSaveError(t("details.requiredLineFields"));
       return;
     }
@@ -1378,7 +1379,7 @@ export function LogbookApp({
       ...currentLogbook,
       sheets: currentLogbook.sheets.map((sheet) => {
         if (sheet.id !== activeSheet.id) return sheet;
-        return withCalculatedSheetMetrics({ ...sheet, lines: linesAfterSave(sheet.lines, line) }, preferences.motionStationaryThresholdNm);
+        return withCalculatedSheetMetrics({ ...sheet, lines: linesAfterSave(sheet.lines, line, sheet.route) }, preferences.motionStationaryThresholdNm);
       }),
     };
     const nextSheet = nextLogbook.sheets.find((sheet) => sheet.id === activeSheet.id)!;
@@ -1396,7 +1397,7 @@ export function LogbookApp({
 
   function startEditingLine(line: LogLine) {
     if (activeSheet.status === "Locked") return;
-    setLineForms((current) => ({ ...current, [line.id]: { sheetId: activeSheet.id, form: lineToForm(line), isNew: false } }));
+    setLineForms((current) => ({ ...current, [line.id]: { sheetId: activeSheet.id, form: lineToForm(withSheetDate(line, activeSheet.route)), isNew: false } }));
   }
 
   function startAddingLine() {
