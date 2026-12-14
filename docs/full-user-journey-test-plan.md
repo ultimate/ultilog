@@ -165,7 +165,7 @@ Each procedure in this section starts with an independent fixture. Execute its r
 | Step | Action | Expected result | Level |
 | --- | --- | --- | --- |
 | <a id="uj-12-01-01"></a>UJ-12-01-01 | Starting with an empty test mailbox, submit registration with a valid address and password but omit the name. | Registration is rejected. No account or verification message is created. | API |
-| <a id="uj-12-01-02"></a>UJ-12-01-02 | Supply a name and submit the valid fixture once. Repeat the identical registration. | Only one account exists. The duplicate request creates no additional primary profile. | API |
+| <a id="uj-12-01-02"></a>UJ-12-01-02 | Supply a name and submit the valid fixture once. | The response is 201. Save the account ID and use the new account as the baseline for the duplicate-email procedure in [UJ-12-18](#uj-12-18). | API |
 | <a id="uj-12-01-03"></a>UJ-12-01-03 | For an unverified account, submit an invalid token and then a fixture token past its expiry. | Both requests fail and the account remains unverified. | Integration |
 | <a id="uj-12-01-04"></a>UJ-12-01-04 | Confirm with a fresh token, then submit that same token again. | The first request verifies the account. The replay is rejected and the verified timestamp stays the same. | Integration |
 
@@ -308,6 +308,41 @@ Each procedure in this section starts with an independent fixture. Execute its r
 | <a id="uj-12-17-01"></a>UJ-12-17-01 | With a fixture account and active public share, open Profile, type `DELETE` in the confirmation field, leave the password blank and submit the form. | The UI prevents deletion. The profile and share still resolve. | UI + API |
 | <a id="uj-12-17-02"></a>UJ-12-17-02 | Enter the correct password, replace the confirmation text with lowercase `delete` and submit. | The app prompts for the exact confirmation text and issues no deletion request. | UI |
 | <a id="uj-12-17-03"></a>UJ-12-17-03 | Reload Profile and reopen the same share anonymously. | The account still exists, the user remains signed in and the public share still resolves. | UI + API |
+
+<a id="uj-12-18"></a>
+### UJ-12-18 · Registration with an existing email
+
+Start with an existing account and record its account ID, primary crew ID and mailbox message count. Use a different valid name and password for the new attempt so the email is the only conflict.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-18-01"></a>UJ-12-18-01 | In a fresh browser context, open Register. Enter the new name, the existing email, and the new password in both password fields. Submit. | Registration shows a generic error and stays on the form. The browser remains signed out. | E2E |
+| <a id="uj-12-18-02"></a>UJ-12-18-02 | Run an independent variant against POST /api/register using an uppercase form of the existing email and a different valid name. | The response is 400 with the generic registration error. The account count, original account ID, original primary crew ID and mailbox message count stay the same. | API + integration |
+| <a id="uj-12-18-03"></a>UJ-12-18-03 | Sign in with the original credentials. Then, in a separate signed-out context, submit the rejected name and password with a fresh unused email. | Original credentials still work. The corrected registration creates a distinct account with its own primary crew profile and sends one verification message to the new address. | E2E + mail integration |
+
+<a id="uj-12-19"></a>
+### UJ-12-19 · Save a log line with required data missing
+
+Start with an unlocked sheet containing one known row. For each variant, omit only one required value. Use an explicit date, time and offset for the valid timestamp, and use valid coordinates for fields outside the variant.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-19-01"></a>UJ-12-19-01 | Open the draft and add a row. Enter the fixture date and time with an offset and a valid longitude. Leave latitude blank and choose Save line. | The validation message calls out required date, time and coordinates. The row stays editable and no line creation request is sent. | E2E |
+| <a id="uj-12-19-02"></a>UJ-12-19-02 | Read the sheet from the server before fixing the row. | The initial row is still the only persisted row and its contents are unchanged. | API |
+| <a id="uj-12-19-03"></a>UJ-12-19-03 | Fill in the missing latitude, save the same row and reload the sheet. | Exactly one row is added. Its saved timestamp and coordinates match the entered values. | E2E |
+| <a id="uj-12-19-04"></a>UJ-12-19-04 | Starting from a valid line payload, run independent POST requests to /api/logbook/sheets/{id}/lines with time set to an empty string, a timestamp without an offset, null latitude, and null longitude. Also test latitude 91 and longitude 181 independently. | Each request returns 400 with invalid_payload. A fresh read still returns only the fixture row. | API |
+| <a id="uj-12-19-05"></a>UJ-12-19-05 | For the persisted row, submit an otherwise valid PUT to /api/logbook/sheets/{id}/lines/{lineId} using its current revision and null longitude. | The response is 400 with invalid_payload. The stored longitude and revision stay the same. | API |
+
+<a id="uj-12-20"></a>
+### UJ-12-20 · Copy the same shared sheet twice
+
+Use a verified viewer with an eligible destination boat. Give the viewer access to all copy-required sections and record their initial sheet count.
+
+| Step | Action | Expected result | Level |
+| --- | --- | --- | --- |
+| <a id="uj-12-20-01"></a>UJ-12-20-01 | POST a create copy request with the destination boat ID. Record the returned copy ID. | The viewer acquires one draft sourced from the shared sheet. | API |
+| <a id="uj-12-20-02"></a>UJ-12-20-02 | Repeat the request for the same source and destination without allowDuplicate. | The response is 409 with duplicate_shared_copy and the prior copy ID. The viewer still has exactly one copy. | API |
+| <a id="uj-12-20-03"></a>UJ-12-20-03 | Open the public sheet as the viewer and start the copy flow again. Back out of the prompt for the existing copy. | The flow identifies the existing copy and cancelling leaves the viewer's sheet count unchanged. | UI |
 
 ## Existing tests to reuse
 
