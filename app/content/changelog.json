@@ -230,6 +230,16 @@
     }
   },
   {
+    "id": "remove-public-logsheet-access-on-account-deletion",
+    "category": "fix",
+    "title": {
+      "en": "Remove access to public logsheets when their owner's account is deleted",
+      "de": "Öffentliche Logblätter sind nach Löschen des zugehörigen Kontos nicht mehr zugänglich",
+      "fr": "Retirer l’accès aux feuilles de bord publiques après la suppression du compte de leur propriétaire",
+      "it": "Revocare l’accesso alle schede di bordo pubbliche dopo l’eliminazione dell’account del proprietario"
+    }
+  },
+  {
     "id": "restrict-demo-shared-log-sheets-to-public-access",
     "category": "security",
     "title": {

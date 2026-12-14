@@ -327,3 +327,40 @@ describe("password session invalidation", () => {
     await expect(getUserSessionVersion(user.id)).resolves.not.toBe(user.sessionVersion ?? 0);
   });
 });
+
+describe("account deletion", () => {
+  // ../../../docs/full-user-journey-test-plan.md#uj-11-03-02
+  it.each(["self-service", "admin"])("removes public shares durably after %s deletion", async (method) => {
+    const { registerUser, deleteUserAccount, deleteUserAccountAsAdmin } = await importUsersWithTempDatabase();
+    const { getDatabase, writeLogbook } = await import("../../../app/lib/logbook-store");
+    const { SqliteLogbookDatabase } = await import("../../../app/lib/db/sqlite-logbook-database");
+    const { defaultLogSheetShareSettings } = await import("../../../app/models/logbook");
+    const { sampleBoats, sampleLogSheets } = await import("../../fixtures/logbook");
+    const password = "Harbor lantern atlas 2026";
+    const user = await registerUser({ name: "Public Skipper", email: "public-skipper@example.test", password });
+    const sheet = {
+      ...sampleLogSheets[0],
+      crew: [],
+      share: { ...defaultLogSheetShareSettings, masterData: "public" as const },
+    };
+    await writeLogbook({ boats: sampleBoats, crewMembers: [], sheets: [sheet] }, user.id);
+    const ownerDb = getDatabase().forUser(user.id);
+    const image = await ownerDb.createStoredImage("deletion-image", {
+      data: "data:image/png;base64,YQ==", mimeType: "image/png", width: 1, height: 1,
+    });
+    const { lines: _lines, ...focusedSheet } = sheet;
+    const saved = (await ownerDb.readLogbook()).sheets[0];
+    await ownerDb.upsertLogSheet({ ...focusedSheet, imageId: image.id, revision: saved.revision });
+    await expect(getDatabase().readSharedSheet(sheet.id, false, user.id)).resolves.toBeDefined();
+
+    if (method === "admin") await deleteUserAccountAsAdmin(user.id, user.name);
+    else await deleteUserAccount(user.id, { currentPassword: password });
+
+    await expect(getDatabase().readSharedSheet(sheet.id, false, user.id)).resolves.toBeUndefined();
+    const reopened = new SqliteLogbookDatabase(process.env.LOCAL_DATABASE_PATH!);
+    await expect(reopened.readSharedSheet(sheet.id, false, user.id)).resolves.toBeUndefined();
+    for (const [table, column] of [["users", "id"], ["log_sheets", "owner_id"], ["boats", "owner_id"], ["crew_members", "owner_id"], ["stored_images", "owner_id"]]) {
+      expect((await reopened.query(`select 1 from ${table} where ${column} = ?`, [user.id])).rows).toEqual([]);
+    }
+  });
+});

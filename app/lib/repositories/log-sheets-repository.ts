@@ -73,11 +73,11 @@ export class LogSheetsRepository {
   }
 
   async findSharedByScopedId(scopedSheetId: string) {
-    return (await this.db.query<LogSheetRow>(`select log_sheets.*, stored_images.data as image_data, stored_images.mime_type as image_mime_type, stored_images.width as image_width, stored_images.height as image_height from log_sheets left join stored_images on stored_images.id = log_sheets.image_id and stored_images.owner_id = log_sheets.owner_id where log_sheets.id = ${this.db.placeholder(1)} and log_sheets.share_privacy <> 'private' limit 1`, [scopedSheetId])).rows[0];
+    return (await this.db.query<LogSheetRow>(`select log_sheets.*, stored_images.data as image_data, stored_images.mime_type as image_mime_type, stored_images.width as image_width, stored_images.height as image_height from log_sheets left join stored_images on stored_images.id = log_sheets.image_id and stored_images.owner_id = log_sheets.owner_id where log_sheets.id = ${this.db.placeholder(1)} and log_sheets.share_privacy <> 'private' and exists (select 1 from users where users.id = log_sheets.owner_id) limit 1`, [scopedSheetId])).rows[0];
   }
 
   async findSharedByUnscopedId(sheetId: string) {
-    return (await this.db.query<LogSheetRow>(`select log_sheets.*, stored_images.data as image_data, stored_images.mime_type as image_mime_type, stored_images.width as image_width, stored_images.height as image_height from log_sheets left join stored_images on stored_images.id = log_sheets.image_id and stored_images.owner_id = log_sheets.owner_id where (log_sheets.id = ${this.db.placeholder(1)} or log_sheets.id like ${this.db.placeholder(2)}) and log_sheets.share_privacy <> 'private' limit 1`, [sheetId, `%:${sheetId}`])).rows[0];
+    return (await this.db.query<LogSheetRow>(`select log_sheets.*, stored_images.data as image_data, stored_images.mime_type as image_mime_type, stored_images.width as image_width, stored_images.height as image_height from log_sheets left join stored_images on stored_images.id = log_sheets.image_id and stored_images.owner_id = log_sheets.owner_id where (log_sheets.id = ${this.db.placeholder(1)} or log_sheets.id like ${this.db.placeholder(2)}) and log_sheets.share_privacy <> 'private' and exists (select 1 from users where users.id = log_sheets.owner_id) limit 1`, [sheetId, `%:${sheetId}`])).rows[0];
   }
 
   async deleteAll(ownerId: string) {

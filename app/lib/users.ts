@@ -488,21 +488,31 @@ export async function updateUserName(userId: string, input: { name: string; curr
 }
 
 export async function deleteUserAccount(userId: string, input: { currentPassword: string }): Promise<void> {
-  const db = getDatabase();
-  await db.migrate();
-  const current = (await db.query<UserRow>(`select ${USER_COLUMNS} from users where id = ${db.placeholder(1)}`, [userId])).rows[0];
-  if (!current) throw new Error("User not found.");
-  if (!await bcrypt.compare(input.currentPassword, current.password_hash)) throw new Error("Current password is incorrect.");
-  await db.query(`delete from users where id = ${db.placeholder(1)}`, [userId]);
+  await deleteAccount(userId, async (user) => {
+    if (!await bcrypt.compare(input.currentPassword, user.password_hash)) throw new Error("Current password is incorrect.");
+  });
 }
 
 export async function deleteUserAccountAsAdmin(userId: string, confirmationName: string): Promise<void> {
+  await deleteAccount(userId, (user) => {
+    if (confirmationName !== user.name) throw new Error("Type the username to confirm account deletion.");
+  });
+}
+
+async function deleteAccount(userId: string, confirm: (user: UserRow) => void | Promise<void>): Promise<void> {
   const db = getDatabase();
   await db.migrate();
-  const current = (await db.query<UserRow>(`select ${USER_COLUMNS} from users where id = ${db.placeholder(1)}`, [userId])).rows[0];
-  if (!current) throw new Error("User not found.");
-  if (confirmationName !== current.name) throw new Error("Type the username to confirm account deletion.");
-  await db.query(`delete from users where id = ${db.placeholder(1)}`, [userId]);
+  await db.transaction(async (transaction) => {
+    const current = (await transaction.query<UserRow>(`select ${USER_COLUMNS} from users where id = ${transaction.placeholder(1)}`, [userId])).rows[0];
+    if (!current) throw new Error("User not found.");
+    await confirm(current);
+    // Remove image references before deleting the user cascades to stored images.
+    const owner = transaction.placeholder(1);
+    await transaction.query(`delete from log_sheets where owner_id = ${owner}`, [userId]);
+    await transaction.query(`delete from crew_members where owner_id = ${owner}`, [userId]);
+    await transaction.query(`delete from boats where owner_id = ${owner}`, [userId]);
+    await transaction.query(`delete from users where id = ${owner}`, [userId]);
+  });
 }
 
 export async function listUsersForAdmin(): Promise<AdminUserListItem[]> {
