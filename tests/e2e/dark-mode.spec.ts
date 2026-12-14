@@ -3,7 +3,7 @@ import { sampleBoats, sampleLogSheets } from "../fixtures/logbook";
 
 async function expectReadable(page: Page, selector: string) {
   await expect(page.locator(selector).filter({ visible: true }).first()).toBeVisible();
-  const results = await page.locator(selector).evaluateAll(elements => {
+  const sample = () => page.locator(selector).evaluateAll(elements => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const context = canvas.getContext("2d")!;
@@ -27,8 +27,11 @@ async function expectReadable(page: Page, selector: string) {
       return { text: element.textContent?.trim().slice(0, 70), ratio: (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05) };
     });
   });
-  expect(results.length, selector).toBeGreaterThan(0);
-  expect(results.filter(result => result.ratio < 4.5), `Low-contrast text in ${selector}`).toEqual([]);
+  await expect(async () => {
+    const results = await sample();
+    expect(results.length, selector).toBeGreaterThan(0);
+    expect(results.filter(result => result.ratio < 4.5), `Low-contrast text in ${selector}`).toEqual([]);
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expectDarkSurfaces(page: Page, selector: string) {
@@ -94,6 +97,7 @@ test("dark mode covers page edges, keeps text readable, and themes cards, forms 
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const path of ["/boats", "/crew", "/logbooks", "/compliance", "/profile", `/details/${sampleLogSheets[0].id}`]) {
     await page.goto(path);
+    await expect(page.locator('.app-content[data-backend-ready="true"]')).toBeVisible();
     await expect(page.locator(".app-shell")).toHaveAttribute("data-theme", "dark");
     await expectReadable(page, ".app-content h1, .app-content h2, .app-content h3, .app-content .eyebrow");
     await expectDarkSurfaces(page, ".form-card, .line-form, .onboarding-task-list li, .table-card, .sheet-card, .info-card");
