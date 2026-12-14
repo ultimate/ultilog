@@ -83,10 +83,10 @@
     "id": "fix-log-line-order-and-motor-share",
     "category": "fix",
     "title": {
-      "en": "Keep log entries in place when editing without a time change and show the correct share of motor miles",
-      "de": "Logbucheinträge bei Änderungen ohne Zeitänderung an ihrer Position behalten und den Anteil der Motormeilen korrekt anzeigen",
-      "fr": "Conserver la position des entrées modifiées sans changement d’heure et afficher la part correcte des milles au moteur",
-      "it": "Mantenere la posizione delle voci modificate senza cambiare l’orario e mostrare la quota corretta di miglia a motore"
+      "en": "Use the sheet date for time-only entries, keep edited rows in place when the time is unchanged and correct the motor mileage share",
+      "de": "Blattdatum für Einträge ohne Datum übernehmen, Zeilen bei unveränderter Uhrzeit an ihrer Position behalten und den Anteil der Motormeilen korrekt anzeigen",
+      "fr": "Utiliser la date de la fiche pour les entrées sans date, conserver la position des entrées modifiées sans changement d’heure et afficher la part correcte des milles au moteur",
+      "it": "Usare la data della scheda per le voci senza data, mantenere la posizione delle voci modificate senza cambiare l’orario e mostrare la quota corretta di miglia a motore"
     }
   },
   {

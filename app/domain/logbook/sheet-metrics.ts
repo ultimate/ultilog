@@ -1,3 +1,4 @@
+import { withSheetDate } from "../log-lines/sheet-date";
 import type { LogLine, LogSheet } from "../../models/logbook";
 import { calculateGlobeDistanceNm } from "../nautical/globe-distance";
 
@@ -16,7 +17,7 @@ export type LogSheetMetrics = {
 };
 
 export function calculateLogSheetMetrics(lines: LogLine[], route?: LogSheet["route"], options: { stationaryDistanceThresholdNm?: number } = {}): LogSheetMetrics {
-  const chronologicalLines = [...lines].sort((a, b) => lineTimeValue(a) - lineTimeValue(b));
+  const chronologicalLines = lines.map(line => withSheetDate(line, route)).sort((a, b) => lineTimeValue(a) - lineTimeValue(b));
   let previousLogNm = 0;
   const deltas = chronologicalLines.map((line) => {
     if (line.logNm == null) return 0;
@@ -101,7 +102,7 @@ function lineTimeValue(line: LogLine) {
 function timeDeltaMinutes(previousTime: string, currentTime: string) {
   const previous = parseLogTimeValue(previousTime);
   const current = parseLogTimeValue(currentTime);
-  if (!previous || !current) return 0;
+  if (!previous || !current || previous.kind !== current.kind) return 0;
   if (previous.kind === "absolute" && current.kind === "absolute") return Math.max(0, current.value - previous.value);
   return current.value >= previous.value ? current.value - previous.value : current.value + 24 * 60 - previous.value;
 }
