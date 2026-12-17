@@ -2,6 +2,9 @@ import { expect, test } from "@playwright/test";
 
 for (const dateFormat of ["dd/MM/yyyy", "yyyy-MM-dd"]) {
   test(`edits and persists the license start year using ${dateFormat}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.context().setExtraHTTPHeaders({ "X-Real-IP": "192.0.2.246" });
+    await page.clock.setFixedTime(new Date("2026-07-10T12:00:00Z"));
     await page.goto("/login");
     await page.getByRole("button", { name: "Try the demo" }).click();
     await expect(page.getByRole("button", { name: "Logout" })).toBeVisible({ timeout: 30_000 });
@@ -50,18 +53,25 @@ for (const dateFormat of ["dd/MM/yyyy", "yyyy-MM-dd"]) {
     await expect(input).toBeEnabled();
     // Overall experience includes the 2025 cruise, but it predates a 2026 exam.
     await expect(achieved).toHaveText(["4", "4", "87.8", "0"]);
-    await input.fill(dateFormat === "yyyy-MM-dd" ? "2025-04-02" : "02/04/2025");
-    await input.press("Tab");
-    await expect.poll(async () => (await (await page.request.get("/api/compliance")).json()).licenses[0].startDate).toBe("2025-04-02");
-    await page.reload();
-    await expect(input).toHaveValue(dateFormat === "yyyy-MM-dd" ? "2025-04-02" : "02/04/2025");
-    await expect(handwrittenLogbook).toBeChecked();
-    await input.fill("invalid");
-    await input.press("Tab");
-    await expect(input).toHaveAttribute("aria-invalid", "true");
-    await input.fill("");
-    await input.press("Tab");
-    await expect.poll(async () => (await (await page.request.get("/api/compliance")).json()).licenses[0].startDate).toBeNull();
+    // ../../docs/full-user-journey-test-plan.md#uj-15-09-01
+    await test.step("UJ-15-09-01 persists and clears the theory exam reference date", async () => {
+      await input.fill(dateFormat === "yyyy-MM-dd" ? "2025-04-02" : "02/04/2025");
+      await input.press("Tab");
+      await expect.poll(async () => (await (await page.request.get("/api/compliance")).json()).licenses[0].startDate).toBe("2025-04-02");
+      await page.reload();
+      await expect(input).toHaveValue(dateFormat === "yyyy-MM-dd" ? "2025-04-02" : "02/04/2025");
+      await expect(handwrittenLogbook).toBeChecked();
+      await input.fill("invalid");
+      await input.press("Tab");
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await input.fill("");
+      await input.press("Tab");
+      await expect.poll(async () => (await (await page.request.get("/api/compliance")).json()).licenses[0].startDate).toBeNull();
+      await page.reload();
+      await expect(input).toHaveValue("");
+      await expect(page.locator(".tracked-license").first()).toContainText("Uses today when left blank.");
+      await expect(achieved).toHaveText(["4", "4", "87.8", "0"]);
+    });
     const picker = page.locator('input[type="date"]').first();
     await picker.fill("2024-03-01");
     await picker.press("Enter");

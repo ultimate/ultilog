@@ -15,7 +15,9 @@ A case fails if a linked result fails. It passes when its case-level test passes
 or every documented step has a passing result. Cases with missing or skipped
 results count as skipped. Use exact case or step IDs in Vitest and Playwright
 test titles so the summary can include those results. Live OpenAI scanner
-fixtures are counted by fixture folder using the Vitest report.
+fixtures are counted by fixture folder using the Vitest report. The TOTAL row
+sums every displayed journey group and live scanner folder, including cases
+that were skipped or did not run.
 
 ## Test environment and fixtures
 

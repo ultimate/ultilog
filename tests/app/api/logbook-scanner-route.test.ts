@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SqliteLogbookDatabase } from "../../../app/lib/db/sqlite-logbook-database";
 import { withCourseSources } from "../../../app/models/course-field-sources";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
@@ -213,6 +217,7 @@ describe("logbook scanner endpoint", () => {
     expect(mockedWriteLogbook).not.toHaveBeenCalled();
   });
 
+  // ../../../docs/full-user-journey-test-plan.md#uj-12-05-02
   it.each([
     {
       label: "invalid OpenAI API keys",
@@ -238,7 +243,7 @@ describe("logbook scanner endpoint", () => {
       status: 503,
       body: { code: "provider_unavailable", error: "Scanner provider is temporarily unavailable. Please try again later." },
     },
-  ])("reports $label", async ({ error, status, body }) => {
+  ])("UJ-12-05-02 reports $label", async ({ error, status, body }) => {
     mockedAuth.mockResolvedValueOnce(session);
     mockedReadLogbook.mockResolvedValueOnce(logbook);
     mockedScanner.mockRejectedValueOnce(error);
@@ -250,6 +255,7 @@ describe("logbook scanner endpoint", () => {
 
     expect(response.status).toBe(status);
     await expect(response.json()).resolves.toEqual(body);
+    expect(mockedCreateLogSheetAggregate).not.toHaveBeenCalled();
     expect(mockedWriteLogbook).not.toHaveBeenCalled();
   });
 
@@ -270,6 +276,57 @@ describe("logbook scanner endpoint", () => {
     await expect(response.json()).resolves.toEqual({ code: "no_readable_logbook_data", error: "No readable logbook data was found in the uploaded image(s). Try a clearer photo or enter the sheet manually." });
     expect(mockedWriteLogbook).not.toHaveBeenCalled();
   });
+
+  // ../../../docs/full-user-journey-test-plan.md#uj-12-05-04
+  it("UJ-12-05-04 persists exactly one scanner draft and its extracted row after retries", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "ultilog-scanner-route-"));
+    const userId = session.user.id;
+    const db = new SqliteLogbookDatabase(join(directory, "scanner.sqlite"));
+    try {
+      await db.migrate();
+      await db.query("insert into users (id, name, email, password_hash) values (?, ?, ?, ?)",
+        [userId, session.user.name, session.user.email, ""]);
+      await db.forUser(userId).upsertBoat(boat);
+      const upload = async () => {
+        mockedAuth.mockResolvedValueOnce(session);
+        mockedReadLogbook.mockImplementationOnce(() => db.readLogbook());
+        const formData = new FormData();
+        formData.set("boatId", boat.id);
+        formData.append("files", imageFile());
+        return POST(scannerRequest(formData));
+      };
+      // ../../../docs/full-user-journey-test-plan.md#uj-12-05-02
+      mockedScanner.mockRejectedValueOnce(new Error("offline"));
+      expect((await upload()).status).toBe(503);
+      expect((await db.readLogbook()).sheets).toEqual([]);
+
+      // ../../../docs/full-user-journey-test-plan.md#uj-14-05-02
+      mockedScanner.mockResolvedValueOnce({
+        draft: { title: "", dateText: "", route: { from: "", to: "", departed: "", arrived: "" }, lines: [] },
+        warnings: [{ code: "noRows" }],
+      });
+      const unreadable = await upload();
+      expect(unreadable.status).toBe(422);
+      expect(await unreadable.json()).toMatchObject({ code: "no_readable_logbook_data" });
+      expect((await db.readLogbook()).sheets).toEqual([]);
+
+      // ../../../docs/full-user-journey-test-plan.md#uj-12-05-04
+      mockedCreateLogSheetAggregate.mockImplementationOnce((sheet, lines) => db.createLogSheetAggregate(sheet, lines));
+      mockedScanner.mockResolvedValueOnce(partialScannerResult);
+      const response = await upload();
+      const payload = await response.json() as { sheetId: string };
+      expect(response.status, JSON.stringify(payload)).toBe(200);
+      const { sheetId } = payload;
+      const { sheets } = await db.readLogbook();
+      expect(sheets).toMatchObject([{
+        id: sheetId, boatId: boat.id, source: "scanner", status: "Draft",
+        lines: [{ latitude: 47.5, longitude: null, remarks: "Smudged row" }],
+      }]);
+      expect(mockedCreateLogSheetAggregate).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   it("creates a draft scanner sheet from partial scanner data without persisting raw image content", async () => {
     mockedAuth.mockResolvedValueOnce(session);

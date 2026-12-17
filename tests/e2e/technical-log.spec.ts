@@ -252,7 +252,8 @@ test("chooses sheet, log-line and crew datetimes while preserving format and tim
   await expect(page.getByLabel("Choose date and time: Crew 1 To datetime", { exact: true })).toBeDisabled();
 });
 
-test("persists boat engine arrow ordering and multiline dimensions after reload", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-05-02
+test("UJ-05-02 persists boat engine arrow ordering and multiline dimensions after reload", async ({ page }) => {
   await loginWithSeededDemoData(page);
   const boatId = sampleBoats[0].id;
   await page.goto(`/boats/${boatId}`);
@@ -275,11 +276,13 @@ test("persists boat engine arrow ordering and multiline dimensions after reload"
   await save();
   const before = await (await page.request.get("/api/logbook")).json();
   const ids = before.boats.find((boat: { id: string }) => boat.id === boatId).engines.map((engine: { id: string }) => engine.id);
+  // ../../docs/full-user-journey-test-plan.md#uj-05-02-01
   await rows.nth(1).getByRole("button", { name: "↑", exact: true }).click();
   const dimensions = "Length: 10m\nBeam: 3m\nDraft: 1.5m";
   await form.getByRole("textbox", { name: "Dimensions & data", exact: true }).fill(dimensions);
   await form.getByRole("textbox", { name: "Manufacturer & model", exact: true }).fill("Yard Model 10");
   await save();
+  // ../../docs/full-user-journey-test-plan.md#uj-05-02-02
   await page.reload();
   await expect(form.getByRole("textbox", { name: "Dimensions & data", exact: true })).toHaveValue(dimensions);
   await expect(form.getByRole("textbox", { name: "Manufacturer & model", exact: true })).toHaveValue("Yard Model 10");
@@ -287,6 +290,50 @@ test("persists boat engine arrow ordering and multiline dimensions after reload"
   await expect(rows.nth(1).getByRole("textbox", { name: "Engine name", exact: true })).toHaveValue(firstName);
   const after = await (await page.request.get("/api/logbook")).json();
   expect(after.boats.find((boat: { id: string }) => boat.id === boatId).engines.map((engine: { id: string }) => engine.id)).toEqual([...ids].reverse());
+});
+
+// ../../docs/full-user-journey-test-plan.md#uj-12-13
+test("UJ-12-13 requires an engine label before creating a boat", async ({ page }) => {
+  await page.context().setExtraHTTPHeaders({ "X-Real-IP": "192.0.2.245" });
+  await loginWithSeededDemoData(page);
+  const readBoats = async () => {
+    const response = await page.request.get("/api/logbook");
+    expect(response.ok()).toBe(true);
+    return (await response.json()).boats;
+  };
+  const before = await readBoats();
+  await page.goto("/boats/new");
+  const form = page.locator("form.inline-edit-grid");
+  const name = form.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Validation sailboat");
+  await form.getByRole("button", { name: "Add engine", exact: true }).click();
+  const engine = form.locator(".engine-manager-row").last();
+  const engineName = engine.getByRole("textbox", { name: "Engine name", exact: true });
+  const label = engine.getByRole("textbox", { name: "Short label", exact: true });
+  await engineName.fill("Auxiliary engine");
+  const submit = form.getByRole("button", { name: "Create boat", exact: true });
+  // ../../docs/full-user-journey-test-plan.md#uj-12-13-01
+  await label.clear();
+  await submit.click();
+  expect(await label.evaluate((field: HTMLInputElement) => field.validity.valueMissing)).toBe(true);
+  await expect(name).toHaveValue("Validation sailboat");
+  await expect(engineName).toHaveValue("Auxiliary engine");
+  expect(await readBoats()).toEqual(before);
+
+  // ../../docs/full-user-journey-test-plan.md#uj-12-13-02
+  await label.fill("Aux");
+  const saved = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/logbook/boats" && response.request().method() === "POST");
+  await submit.click();
+  const response = await saved;
+  expect(response.ok(), await response.text()).toBe(true);
+  await expect(page).not.toHaveURL(/\/boats\/new$/);
+  await page.reload();
+  const after = await readBoats();
+  expect(after).toHaveLength(before.length + 1);
+  expect(after.filter((boat: { name: string }) => boat.name === "Validation sailboat")).toMatchObject([
+    { engines: expect.arrayContaining([expect.objectContaining({ name: "Auxiliary engine", label: "Aux" })]) },
+  ]);
 });
 
 async function loginWithSeededDemoData(page: Page, crewTimezone?: string) {

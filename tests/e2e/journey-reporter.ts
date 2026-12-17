@@ -105,9 +105,11 @@ export default class JourneyReporter implements Reporter {
     }
 
     const groups = new Map<string, Record<Status, number>>();
+    const totals = { PASSED: 0, FAILED: 0, SKIPPED: 0 };
     function count(test: string, status: Status) {
       const counts = groups.get(test) ?? { PASSED: 0, FAILED: 0, SKIPPED: 0 };
       counts[status]++;
+      totals[status]++;
       groups.set(test, counts);
     }
     for (const [id, steps] of cases) {
@@ -122,7 +124,8 @@ export default class JourneyReporter implements Reporter {
     const width = Math.max(4, ...Array.from(groups.keys(), id => id.length));
     const rows = ["", `${"Test".padEnd(width)} | Cases | PASSED | FAILED | SKIPPED`,
       `${"-".repeat(width)} | ----- | ------ | ------ | -------`];
-    for (const [id, counts] of [...groups].sort(([left], [right]) => left.localeCompare(right))) {
+    const sortedGroups = [...groups].sort(([left], [right]) => left.localeCompare(right));
+    for (const [id, counts] of [...sortedGroups, ["TOTAL", totals] as const]) {
       const total = counts.PASSED + counts.FAILED + counts.SKIPPED;
       const columns = [
         id.padEnd(width),

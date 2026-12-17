@@ -40,11 +40,13 @@ test("prints empty sheets with fixed blank rows and print-only layout", async ({
   await expect(page.getByRole("navigation", { name: "Primary modules" })).toBeHidden();
 });
 
-test("prints filled sheets with filler rows, repeated header/footer, and page numbers", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-06-03
+test("UJ-06-03 prints filled sheets with filler rows, repeated header/footer, and page numbers", async ({ page }) => {
   await mockPrint(page);
   await loginWithSeededDemoData(page);
   await openModule(page, "Logsheet list", "+ New sheet");
 
+  // ../../docs/full-user-journey-test-plan.md#uj-06-03-01
   const sheetRow = sheetTitleRow(page, demoSheet.title);
   await sheetRow.getByRole("button", { name: "Print", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__printCalls ?? 0)).toBe(1);
@@ -53,6 +55,9 @@ test("prints filled sheets with filler rows, repeated header/footer, and page nu
   const printPage = page.locator(".log-sheet-print-page");
   await expect(printPage).toHaveCount(1);
   await expect(printPage.locator(".print-header")).toContainText(demoSheet.title);
+  // ../../docs/full-user-journey-test-plan.md#uj-06-03-02
+  await expect(page.getByRole("navigation", { name: "Primary modules" })).toBeHidden();
+  await expect(printPage.locator("tbody")).toContainText(demoSheet.lines[0].remarks);
   await expect(printPage.locator(".print-header .print-field span", { hasText: /^Date$/ })).toHaveCount(0);
   await expect(printPage.locator(".print-header .print-field span", { hasText: /^Skipper$/ })).toHaveCount(0);
   await expect(printPage.locator(".print-crew-box")).toContainText(`⭐ ${demoSheet.crew[0].name}`);
@@ -63,7 +68,8 @@ test("prints filled sheets with filler rows, repeated header/footer, and page nu
   await expect(printPage.locator("tbody tr").nth(demoSheet.lines.length)).toBeVisible();
 });
 
-test("splits filled sheets that exceed one A4 landscape page", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-15-08-01
+test("UJ-15-08-01 keeps the mobile route visible and prints remarks across two pages", async ({ page }) => {
   await mockPrint(page);
   const longSheet = {
     ...demoSheet,
@@ -79,10 +85,17 @@ test("splits filled sheets that exceed one A4 landscape page", async ({ page }) 
   };
 
   await loginWithSeededDemoData(page, [longSheet]);
-  await openModule(page, "Logsheet list", "+ New sheet");
-
-  const sheetRow = sheetTitleRow(page, longSheet.title);
-  await sheetRow.getByRole("button", { name: "Print", exact: true }).click();
+  await page.route(/^https:\/\/(?:tile\.openstreetmap\.org|tiles\.openseamap\.org)\//, route => route.fulfill({ status: 204 }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/details/${longSheet.id}`);
+  const map = page.locator(".open-seamap-detail .leaflet-container");
+  await expect(map).toBeVisible();
+  await expect(map.locator(".open-seamap-marker").first()).toBeVisible();
+  expect(await map.evaluate(element => {
+    const { left, right } = element.getBoundingClientRect();
+    return left >= 0 && right <= window.innerWidth;
+  })).toBe(true);
+  await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__printCalls ?? 0)).toBe(1);
   await page.emulateMedia({ media: "print" });
 

@@ -22,8 +22,10 @@ async function openSheetFromList(page: Page, title: string) {
   await expect(page.locator("#sheet-title")).toHaveText(title);
 }
 
-test("new boat and crew forms have their own routes, related records and actions", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-15-01
+test("UJ-15-01 new boat and crew forms have their own routes, related records and actions", async ({ page }) => {
   const data = await login(page);
+  // ../../docs/full-user-journey-test-plan.md#uj-15-01-01
   await openModule(page, "Boat manager");
   await page.locator(".manager-list button").first().click();
   await expect(page.getByText(/This boat cannot be deleted/)).toBeVisible();
@@ -38,6 +40,7 @@ test("new boat and crew forms have their own routes, related records and actions
     await expect(page.getByRole("button", { name: action, exact: true })).toHaveCount(0);
   }
   await expect(page.getByText(/This boat cannot be deleted/)).toHaveCount(0);
+  // ../../docs/full-user-journey-test-plan.md#uj-15-01-02
   await page.reload();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
   await page.goBack();
@@ -51,11 +54,13 @@ test("new boat and crew forms have their own routes, related records and actions
   await openModule(page, "Crew manager");
   await page.locator(".manager-list button").first().click();
   const name = await page.getByLabel("Name", { exact: true }).inputValue();
+  // ../../docs/full-user-journey-test-plan.md#uj-15-01-01
   await page.getByRole("button", { name: "New crew", exact: true }).click();
   await expect(page).toHaveURL(/\/crew\/new$/);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
   await expect(page.locator(".info-card .stack-list li")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+  // ../../docs/full-user-journey-test-plan.md#uj-15-01-02
   await page.goBack();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
   await page.goForward();
@@ -74,7 +79,8 @@ test("new boat and crew forms have their own routes, related records and actions
   expect((await (await page.request.get("/api/logbook")).json()).boats).toHaveLength(data.boats.length);
 });
 
-test("cancel and browser history always reopen the complete existing logsheet", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-15-02-01
+test("UJ-15-02-01 cancel and browser history always reopen the complete existing logsheet", async ({ page }) => {
   const { sheets } = await login(page);
   await openSheetFromList(page, sheets[0].title);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -101,7 +107,8 @@ test("cancel and browser history always reopen the complete existing logsheet", 
   await expect(page.locator("#sheet-title")).toHaveCount(0);
 });
 
-test("line and technical drafts stay with their sheet through adjacent, list and history navigation", async ({ page }) => {
+// ../../docs/full-user-journey-test-plan.md#uj-15-02-02
+test("UJ-15-02-02 line and technical drafts stay with their sheet through adjacent, list and history navigation", async ({ page }) => {
   const { sheets } = await login(page);
   await page.goto(`/details/${sheets[0].id}`);
   await expect(page.locator("#sheet-title")).toHaveText(sheets[0].title);
