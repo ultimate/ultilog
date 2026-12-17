@@ -84,7 +84,28 @@ const journeySteps = {
 type JourneyStep = keyof typeof journeySteps;
 type JourneyStatus = "PASSED" | "FAILED" | "SKIPPED";
 
-function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
+type VitestReport = {
+  testResults: Array<{
+    assertionResults: Array<{ ancestorTitles: string[]; title: string; status: string }>;
+  }>;
+};
+
+async function liveScannerCases(): Promise<Array<[string, JourneyStatus]>> {
+  const reportPath = process.env.PR_TEST_REPORT;
+  if (!reportPath) return [];
+
+  const report = JSON.parse(await readFile(reportPath, "utf8")) as VitestReport;
+  return report.testResults.flatMap(({ assertionResults }) => assertionResults.flatMap(assertion => {
+    const fixture = /^extracts expected core values from (.+)$/.exec(assertion.title)?.[1];
+    if (!fixture || !assertion.ancestorTitles.includes("live logbook scanner image fixtures")) return [];
+
+    const status: JourneyStatus = assertion.status === "passed" ? "PASSED"
+      : assertion.status === "failed" ? "FAILED" : "SKIPPED";
+    return [[`OPENAI/${fixture}`, status]];
+  }));
+}
+
+async function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
   const cases = new Map<string, JourneyStatus[]>();
   for (const step of Object.keys(journeySteps) as JourneyStep[]) {
     const caseIds = new Set(journeySteps[step].planIds.split(", ").map(id => id.slice(0, -3)));
@@ -95,12 +116,15 @@ function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
     }
   }
 
+  for (const [id, status] of await liveScannerCases()) cases.set(id, [status]);
+
+  const width = Math.max("Case ID".length, ...Array.from(cases.keys(), id => id.length)) + 2;
   // Start on a new line even when Playwright's dot reporter has printed progress.
-  const rows = ["", "Case ID   | Status", "----------|--------"];
+  const rows = ["", `${"Case ID".padEnd(width)}| Status`, `${"-".repeat(width)}|--------`];
   const sortedCases = [...cases].sort(([first], [second]) => first.localeCompare(second));
   for (const [id, statuses] of sortedCases) {
     const status = statuses.includes("FAILED") ? "FAILED" : statuses.includes("SKIPPED") ? "SKIPPED" : "PASSED";
-    rows.push(`${id.padEnd(10)}| ${status}`);
+    rows.push(`${id.padEnd(width)}| ${status}`);
   }
   console.log(rows.join("\n"));
 }
@@ -386,6 +410,6 @@ test("registers, verifies, logs a passage, shares it and removes the share on de
       await visitor.close();
     }
   } finally {
-    logJourneyCases(outcomes);
+    await logJourneyCases(outcomes);
   }
 });
