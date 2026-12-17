@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type APIRequestContext, type APIResponse, type Page, type Response, test } from "@playwright/test";
 import { defaultLogSheetShareSettings, type PersistedLogbook } from "../../app/models/logbook";
-import type { TurnAction, TurnState } from "../../app/models/turn";
+import type { TurnState } from "../../app/models/turn";
 import { sampleBoats, sampleLogSheets } from "../fixtures/logbook";
 
 // References identify the plan steps exercised here, including API equivalents of UI actions.
@@ -89,7 +89,7 @@ const journeySteps = {
   },
   turns: {
     title: "UJ-08 and UJ-13 split a shared sheet, reject a stale change and merge",
-    planIds: "UJ-08-02-02, UJ-13-04-03, UJ-08-03-02, UJ-08-03-03",
+    planIds: "UJ-08-01-01, UJ-08-01-02, UJ-08-02-01, UJ-08-02-02, UJ-13-04-03, UJ-08-03-01, UJ-08-03-02, UJ-08-03-03",
   },
   sheetRevision: {
     title: "UJ-12-15 Reject a stale sheet edit and retry",
@@ -542,6 +542,11 @@ test("registers, verifies, logs a passage, shares it and removes the share on de
       await page.route("**/api/logbook/scanner", async route => {
         expect(route.request().method()).toBe("POST");
         await successful(await page.request.post("/api/logbook/sheets", { headers, data: scanned }));
+        await successful(await page.request.post(`/api/logbook/sheets/${scanned.id}/lines`, {
+          headers,
+          data: { ...sampleLogSheets[0].lines[0], id: randomUUID(), time: scanned.route.departed,
+            latitude: 43.05, longitude: 5.65, logNm: 0, sailMiles: 0, motorMiles: 0, engineHours: {} },
+        }));
         await route.fulfill({ status: 201, json: { sheetId: scanned.id } });
       });
       await page.reload();
@@ -566,23 +571,87 @@ test("registers, verifies, logs a passage, shares it and removes the share on de
     await runStep("turns", async () => {
       const path = "/api/logbook/turns";
       const current = async (): Promise<TurnState> => (await successful(await page.request.get(path))).json();
-      const apply = (revision: number, operation: TurnAction) => page.request.put(path, { headers, data: { revision, operation } });
+      await page.goto("/turns");
+      const cards = page.locator(".turn-card");
+      const overview = cards.first();
+      const preview = page.locator('.turn-editor [aria-live="polite"] > p');
+      const openPreview = () => page.getByRole("button", { name: "Preview changes", exact: true }).last().click();
+      const applyPreview = () => page.getByRole("button", { name: "Apply changes", exact: true }).click();
+      // ../../docs/full-user-journey-test-plan.md#uj-08-01-01
+      await expect(cards).toHaveCount(1);
+      const showSheets = () => overview.getByRole("button", { name: "Show turn logsheets", exact: true }).click();
+      const details = overview.locator(".turn-details");
+      const expectBothSheets = async () => {
+        await expect(details).toContainText(sheet.title);
+        await expect(details).toContainText("Journey scanned passage");
+        await expect(overview.locator(".turn-summary")).toContainText(/20 nm/);
+      };
+      await showSheets();
+      await expectBothSheets();
+      await expect(overview.locator(".turn-summary")).toContainText("Journey sailboat");
+      await expect(overview.locator(".turn-summary")).toContainText("Journey Navigator");
+
+      // ../../docs/full-user-journey-test-plan.md#uj-08-01-02
+      const name = "Journey passage";
+      await overview.locator(".turn-title-button").click();
+      await page.getByLabel("Turn name", { exact: true }).fill(name);
+      await page.locator(".turn-name-editor").getByRole("button", { name: "Approve change", exact: true }).click();
+      await expect(overview.getByRole("button", { name, exact: true })).toBeVisible();
+      await page.reload();
+      await expect(overview.getByRole("button", { name, exact: true })).toBeVisible();
+      await showSheets();
+      await expectBothSheets();
+
       const original = await current();
       expect(original.turns).toHaveLength(1);
+      // ../../docs/full-user-journey-test-plan.md#uj-08-02-01
+      await overview.getByRole("button", { name: "Split at date and time", exact: true }).click();
+      await page.locator("label.turn-custom-split").getByRole("radio").check();
+      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.locator('.turn-editor input[type="datetime-local"]').fill("2026-07-04T13:00");
+      await openPreview();
+      await expect(preview).toHaveCount(2);
+      for (const row of await preview.all()) {
+        await expect(row).toContainText("13:00");
+        await expect(row).toContainText("1 Log sheets");
+      }
       // ../../docs/full-user-journey-test-plan.md#uj-08-02-02
-      await successful(await apply(original.revision, { action: "split", turnId: original.turns[0].id, at: "2026-07-04T11:00:00+02:00" }));
+      await applyPreview();
+      await expect(cards).toHaveCount(2);
+      await expect(cards.first().locator(".turn-summary")).toContainText(/Total: 0 nm/i);
+      await expect(cards.last().locator(".turn-summary")).toContainText(/Total: 20 nm/i);
       const split = await current();
       expect(split.turns).toHaveLength(2);
-      const merge = { action: "merge", turnId: split.turns[0].id, nextId: split.turns[1].id, name: "Journey passage" } as const;
+      expect(split.turns[1].start).toBe("2026-07-04T11:00:00.000Z");
+
       // ../../docs/full-user-journey-test-plan.md#uj-13-04-03
-      const stale = await apply(original.revision, merge);
+      const stale = await page.request.put(path, { headers, data: {
+        revision: original.revision,
+        operation: { action: "merge", turnId: split.turns[0].id, nextId: split.turns[1].id, name },
+      } });
       expect(stale.status()).toBe(409);
       expect(await stale.json()).toMatchObject({ code: "revision_conflict" });
       expect(await current()).toEqual(split);
+
+      // ../../docs/full-user-journey-test-plan.md#uj-08-03-01
+      await cards.first().getByRole("button", { name: "View logsheets", exact: true }).click();
+      await expect(page.getByRole("link", { name: "Journey scanned passage", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: sheet.title, exact: true })).toHaveCount(0);
       // ../../docs/full-user-journey-test-plan.md#uj-08-03-02
+      await page.goto("/turns");
+      await cards.first().getByRole("button", { name: "Merge with previous turn", exact: true }).click();
+      await page.getByLabel("Turn name", { exact: true }).fill(name);
+      await openPreview();
+      await expect(preview).toHaveCount(1);
+      await expect(preview).toContainText("20 nm");
+      await applyPreview();
+      await expect(cards).toHaveCount(1);
       // ../../docs/full-user-journey-test-plan.md#uj-08-03-03
-      await successful(await apply(split.revision, merge));
-      expect((await current()).turns).toMatchObject([{ name: "Journey passage" }]);
+      await page.reload();
+      await expect(overview.getByRole("button", { name, exact: true })).toBeVisible();
+      await showSheets();
+      await expectBothSheets();
+      expect((await current()).turns).toMatchObject([{ name }]);
     });
 
     await runStep("sheetRevision", async () => {
