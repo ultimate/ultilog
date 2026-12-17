@@ -96,12 +96,13 @@ function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
   }
 
   // Start on a new line even when Playwright's dot reporter has printed progress.
-  console.log("");
-  for (const id of [...cases.keys()].sort()) {
-    const statuses = cases.get(id)!;
+  const rows = ["", "Case ID   | Status", "----------|--------"];
+  const sortedCases = [...cases].sort(([first], [second]) => first.localeCompare(second));
+  for (const [id, statuses] of sortedCases) {
     const status = statuses.includes("FAILED") ? "FAILED" : statuses.includes("SKIPPED") ? "SKIPPED" : "PASSED";
-    console.log(`${id} ${status}`);
+    rows.push(`${id.padEnd(10)}| ${status}`);
   }
+  console.log(rows.join("\n"));
 }
 
 test("registers, verifies, logs a passage, shares it and removes the share on deletion", async ({ page, browser }, testInfo) => {
