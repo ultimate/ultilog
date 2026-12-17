@@ -95,7 +95,7 @@ async function liveScannerCases(): Promise<Array<[string, JourneyStatus]>> {
   if (!reportPath) return [];
 
   const report = JSON.parse(await readFile(reportPath, "utf8")) as VitestReport;
-  return report.testResults.flatMap(({ assertionResults }) => assertionResults.flatMap(assertion => {
+  return report.testResults.flatMap(({ assertionResults }) => assertionResults.flatMap<[string, JourneyStatus]>(assertion => {
     const fixture = /^extracts expected core values from (.+)$/.exec(assertion.title)?.[1];
     if (!fixture || !assertion.ancestorTitles.includes("live logbook scanner image fixtures")) return [];
 
