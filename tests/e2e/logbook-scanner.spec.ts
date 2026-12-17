@@ -5,7 +5,9 @@ test.use({ hasTouch: true });
 
 test("imports a scanned logbook image and opens the created draft sheet", async ({ page }) => {
   const createdSheetId = "11111111-2222-4333-8444-555555555555";
-  let scannerRequestReceived = false;
+  let uploadAttempts = 0;
+  let finishScan!: () => void;
+  const scanProgress = new Promise<void>(resolve => { finishScan = resolve; });
 
   await loginWithSeededRegisteredData(page);
   await openModule(page, "Logsheet list", "+ New sheet");
@@ -17,6 +19,21 @@ test("imports a scanned logbook image and opens the created draft sheet", async 
   const currentLogbookResponse = await page.request.get("/api/logbook");
   expect(currentLogbookResponse.ok()).toBeTruthy();
   const currentLogbook = await currentLogbookResponse.json();
+  // ../../docs/full-user-journey-test-plan.md#uj-12-05-01
+  await test.step("UJ-12-05-01 rejects non-image scanner uploads without creating a draft", async () => {
+    const rejected = await page.request.post("/api/logbook/scanner", {
+      headers: { Origin: "http://127.0.0.1:3000" },
+      multipart: {
+        boatId: currentLogbook.boats[0].id,
+        files: { name: "not-an-image.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") },
+      },
+    });
+    expect(rejected.status()).toBe(415);
+    expect(await rejected.json()).toMatchObject({ code: "unsupported_file_type" });
+    const persisted = await page.request.get("/api/logbook");
+    expect(persisted.ok()).toBe(true);
+    expect((await persisted.json()).sheets).toEqual(currentLogbook.sheets);
+  });
   let scannedSheet = {
     id: createdSheetId,
     title: "Scanned marina departure",
@@ -42,9 +59,13 @@ test("imports a scanned logbook image and opens the created draft sheet", async 
   };
 
   await page.route("**/api/logbook/scanner", async (route) => {
-    scannerRequestReceived = true;
+    uploadAttempts++;
     expect(route.request().method()).toBe("POST");
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (uploadAttempts === 1) {
+      await route.fulfill({ status: 503, json: { error: "Scanner fixture temporarily unavailable." } });
+      return;
+    }
+    await scanProgress;
     await route.fulfill({
       status: 201,
       contentType: "application/json",
@@ -53,7 +74,7 @@ test("imports a scanned logbook image and opens the created draft sheet", async 
   });
 
   await page.route("**/api/logbook", async (route) => {
-    if (route.request().method() === "GET" && scannerRequestReceived) {
+    if (route.request().method() === "GET" && uploadAttempts === 2) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -81,25 +102,43 @@ test("imports a scanned logbook image and opens the created draft sheet", async 
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(persistedSheet) });
   });
 
-  await page.getByRole("button", { name: "Scan / Import" }).click();
-  await expect(page.getByRole("button", { name: "Scan with camera" })).toBeVisible();
-  const fileChooserPromise = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import photos" }).click();
-  const fileChooser = await fileChooserPromise;
-  await fileChooser.setFiles({
-    name: "sample-logbook-scan.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(samplePngBase64, "base64"),
+  const chooseImage = async () => {
+    await page.getByRole("button", { name: "Scan / Import" }).click();
+    await expect(page.getByRole("button", { name: "Scan with camera" })).toBeVisible();
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Import photos" }).click();
+    await (await chooser).setFiles({
+      name: "sample-logbook-scan.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(samplePngBase64, "base64"),
+    });
+  };
+
+  const upload = async () => {
+    await expect(page.getByRole("dialog", { name: "Configure scan" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue and upload" })).toBeDisabled();
+    await page.getByRole("checkbox", { name: "I have read and agree to the privacy notice." }).check();
+    await page.getByRole("button", { name: "Continue and upload" }).click();
+  };
+
+  // ../../docs/full-user-journey-test-plan.md#uj-12-05-03
+  await test.step("UJ-12-05-03 reports a scan failure and opens the draft after retry", async () => {
+    await chooseImage();
+    await upload();
+    await expect(page.getByText("Scanner fixture temporarily unavailable.", { exact: true })).toBeVisible();
+    await expect(page).not.toHaveURL(new RegExp(`/details/${createdSheetId}$`));
+    const retry = page.getByRole("button", { name: "Continue and upload" });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    try {
+      await expect(page.locator(".scanner-upload-status")).toContainText("Scanning logbook photo");
+      await expect(page.getByRole("progressbar", { name: "Scanning logbook photo…" })).toBeVisible();
+    } finally {
+      finishScan();
+    }
+    await expect(page).toHaveURL(new RegExp(`/details/${createdSheetId}$`));
+    expect(uploadAttempts).toBe(2);
   });
-
-  await expect(page.getByRole("dialog", { name: "Configure scan" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue and upload" })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "I have read and agree to the privacy notice." }).check();
-  await page.getByRole("button", { name: "Continue and upload" }).click();
-  await expect(page.locator(".scanner-upload-status")).toContainText("Scanning logbook photo");
-  await expect(page.getByRole("progressbar", { name: "Scanning logbook photo…" })).toBeVisible();
-
-  await expect(page).toHaveURL(new RegExp(`/details/${createdSheetId}$`));
   await expect(page.getByRole("heading", { name: scannedSheet.title })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" })).not.toBeVisible();
   await expect(page.getByLabel("Scanned draft verification notice")).toBeVisible();
@@ -179,7 +218,27 @@ test("imports a scanned logbook image and opens the created draft sheet", async 
   await expect(page.getByLabel("Scanned draft verification notice")).toContainText("1 active of 3 total warnings");
   await expect(page.locator("#scanner-warning-row-1-latitude.scanner-warning-field")).toBeVisible();
   await expect(page.locator(".log-lines-table tbody tr")).toHaveCount(scannedSheet.lines.length);
-  expect(scannerRequestReceived).toBeTruthy();
+  const activeLatitude = page.locator("#scanner-warning-row-1-latitude.scanner-warning-field:not(.acknowledged)");
+  // ../../docs/full-user-journey-test-plan.md#uj-15-05-01
+  await test.step("UJ-15-05-01 acknowledges the last active warning by touch", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await activeLatitude.tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Acknowledge", exact: true }).click();
+    await expect(page.getByLabel("Scanned draft verification notice")).toContainText("0 active of 3 total warnings");
+    await expect(activeLatitude).toHaveCount(0);
+  });
+
+  // ../../docs/full-user-journey-test-plan.md#uj-15-05-02
+  await test.step("UJ-15-05-02 restores the touch-acknowledged warning without changing rows", async () => {
+    await page.getByLabel("Show acknowledged warnings").check();
+    await acknowledgedLatitude.tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Restore warning" }).click();
+    await expect(page.getByLabel("Scanned draft verification notice")).toContainText("1 active of 3 total warnings");
+    await expect(activeLatitude).toBeVisible();
+    await expect(page.locator(".log-lines-table tbody tr")).toHaveCount(scannedSheet.lines.length);
+    expect(scannedSheet.lines).toEqual(sampleLogSheets[0].lines.slice(0, 1).map(line => ({ ...line, time: `${line.time}+00:00` })));
+  });
+  expect(uploadAttempts).toBe(2);
 });
 
 async function loginWithSeededRegisteredData(page: Page) {

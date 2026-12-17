@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { TurnState } from "../../app/models/turn";
 import { sampleBoats, sampleLogSheets } from "../fixtures/logbook";
 const origin = "http://127.0.0.1:3000";
 const headers = {
@@ -482,7 +483,110 @@ test("turn cards expand independently, sort sheets, and merge in either directio
   ).toBeDisabled();
 });
 
-test("shows an ongoing turn before arrival and expires it without another save", async ({
+test("groups contiguous passages and previews the combined boat and gap boundary", async ({ page }) => {
+  test.setTimeout(120_000);
+  await seed(page);
+  const firstBoat = sampleBoats[0].id;
+  const secondBoat = sampleBoats[1].id;
+  const voyage = (day: string, title: string, boatId = firstBoat) => ({
+    ...sampleLogSheets[0],
+    id: `grouping-${title}`,
+    boatId,
+    title,
+    route: {
+      from: "Harbor",
+      to: title === "Harbor day" ? "Harbor" : "Anchorage",
+      departed: `2026-07-${day}T08:00:00+02:00`,
+      arrived: `2026-07-${day}T18:00:00+02:00`,
+    },
+    crew: [],
+    lines: [],
+  });
+  const undated = {
+    ...voyage("04", "Undated"),
+    dateText: "",
+    route: { from: "", to: "", departed: "", arrived: "" },
+  };
+  const read = async (): Promise<TurnState> => {
+    const response = await page.request.get("/api/logbook/turns");
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+  const load = async (day: string, boat: string) => {
+    const response = await page.request.put("/api/logbook/import", {
+      headers,
+      data: {
+        boats: sampleBoats,
+        crewMembers: [],
+        sheets: [
+          voyage("04", "First passage"),
+          voyage("05", "Harbor day"),
+          voyage("06", "Last passage"),
+          voyage(day, "Next passage", boat),
+          undated,
+        ],
+      },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return read();
+  };
+
+  // ../../docs/full-user-journey-test-plan.md#uj-13-01-01
+  await test.step("UJ-13-01-01 includes the harbor-only day and leaves undated sheets unassigned", async () => {
+    const state = await load("08", secondBoat);
+    expect(state.turns.map(turn => turn.start)).toEqual(["2026-07-04T06:00:00.000Z", "2026-07-08T06:00:00.000Z"]);
+    await page.reload();
+    await expect(page.getByText("Undated sheets are not assigned to a turn.")).toBeVisible();
+    const earlier = page.locator(".turn-card").last();
+    await earlier.getByRole("button", { name: "Show turn logsheets", exact: true }).click();
+    const details = earlier.locator(".turn-details");
+    for (const title of ["First passage", "Harbor day", "Last passage"]) {
+      await expect(details).toContainText(title);
+    }
+    await expect(details).not.toContainText("Next passage");
+  });
+
+  // ../../docs/full-user-journey-test-plan.md#uj-13-01-02
+  await test.step("UJ-13-01-02 starts a new turn for each reason independently", async () => {
+    const gapOnly = await load("08", firstBoat);
+    expect(gapOnly.turns.map(turn => turn.start)).toEqual(["2026-07-04T06:00:00.000Z", "2026-07-08T06:00:00.000Z"]);
+    const boatOnly = await load("07", secondBoat);
+    expect(boatOnly.turns.map(turn => turn.start)).toEqual(["2026-07-04T06:00:00.000Z", "2026-07-07T06:00:00.000Z"]);
+  });
+
+  const boundary = page.locator(".turn-split-table tbody tr").filter({ hasText: "Next passage" });
+  // ../../docs/full-user-journey-test-plan.md#uj-13-01-03
+  await test.step("UJ-13-01-03 keeps the merged boundary with both split reasons", async () => {
+    const state = await load("08", secondBoat);
+    const response = await page.request.put("/api/logbook/turns", {
+      headers,
+      data: { revision: state.revision, operation: { action: "merge", turnId: state.turns[0].id, nextId: state.turns[1].id, name: "Combined passages" } },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    await page.reload();
+    await expect(page.locator(".turn-card")).toHaveCount(1);
+    await page.getByRole("button", { name: "Split at date and time", exact: true }).click();
+    await expect(boundary).toHaveCount(1);
+    for (const text of ["08:00", "UTC+02:00", "Boat change", "Gap between logsheets"]) {
+      await expect(boundary).toContainText(text);
+    }
+  });
+
+  // ../../docs/full-user-journey-test-plan.md#uj-13-01-04
+  await test.step("UJ-13-01-04 cancels the preview without changing saved state", async () => {
+    const merged = await read();
+    await boundary.getByRole("radio").check();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.locator('input[type="datetime-local"]')).toHaveValue("2026-07-08T08:00");
+    await page.getByRole("button", { name: "Preview changes", exact: true }).click();
+    await expect(page.locator('.turn-editor [aria-live="polite"] > p')).toHaveCount(2);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(await read()).toEqual(merged);
+  });
+});
+
+// ../../docs/full-user-journey-test-plan.md#uj-13-01-05
+test("UJ-13-01-05 shows an ongoing turn before arrival and expires it without another save", async ({
   page,
 }) => {
   await seed(page);

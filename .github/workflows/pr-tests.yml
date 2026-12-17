@@ -2,6 +2,12 @@ name: PR Tests
 
 on:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      include_live_openai_tests:
+        description: Run the live OpenAI scanner fixtures
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ jobs:
     env:
       CREW_ENCRYPTION_MASTER_KEY: ${{ secrets.CREW_ENCRYPTION_MASTER_KEY }}
       TEST_POSTGRES_URL: postgres://ultilog:ultilog@localhost:5432/ultilog_test
+      PR_TEST_REPORT: ${{ github.workspace }}/.data/pr-vitest-results.json
 
     steps:
       - name: Check out repository
@@ -71,10 +78,27 @@ jobs:
         run: npm run typecheck
 
       - name: Run tests
-        run: npm test
+        id: vitest
+        continue-on-error: ${{ inputs.include_live_openai_tests == true }}
+        env:
+          RUN_LIVE_SCANNER_TESTS: ${{ inputs.include_live_openai_tests == true }}
+          OPENAI_API_KEY: ${{ inputs.include_live_openai_tests == true && secrets.OPENAI_API_KEY || '' }}
+        run: |
+          if [[ "$RUN_LIVE_SCANNER_TESTS" == "true" && -z "$OPENAI_API_KEY" ]]; then
+            echo "::error::The Preview environment needs the OPENAI_API_KEY secret for live scanner tests."
+            exit 1
+          fi
+          mkdir -p "$(dirname "$PR_TEST_REPORT")"
+          npm test -- --reporter=default --reporter=json --outputFile.json="$PR_TEST_REPORT"
 
       - name: Build application
         run: npm run build
 
       - name: Run e2e tests
+        env:
+          PLAYWRIGHT_USE_BUILT_APP: "true"
         run: npm run test:e2e:ci
+
+      - name: Propagate test failures
+        if: ${{ always() && steps.vitest.outcome == 'failure' }}
+        run: exit 1

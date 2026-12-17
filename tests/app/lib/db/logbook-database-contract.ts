@@ -1,3 +1,4 @@
+import { decryptCrewField, encryptCrewField, parseCrewEncryptionEnvelope } from "../../../../app/lib/crypto/crew-encryption";
 import { courseSourcesFor } from "../../../../app/models/course-field-sources";
 import { canAccessRegisteredShares } from "../../../../app/lib/registered-share-access";
 import { randomUUID } from "node:crypto";
@@ -265,32 +266,61 @@ export function logbookDatabaseContract(name: string, harness: ContractHarness) 
       } finally { await context.cleanup(); }
     });
 
-    it("replaces and removes crew assignments without retaining old rows or affecting another owner", async () => {
+    // ../../../../docs/full-user-journey-test-plan.md#uj-15-11
+    it("UJ-15-11 reads and rewrites a double-encrypted crew name with one stored layer", async () => {
+      const context = await setup();
+      const member = { id: "legacy-member", name: "Legacy crew", nationality: "", role: "Crew",
+        embarkationDateTime: "", embarkationPosition: "", disembarkationDateTime: "", disembarkationPosition: "" };
+      try {
+        const db = context.database;
+        await db.upsertCrewMember(member);
+        await db.upsertLogSheet({ ...sheet([]), crew: [member] });
+        const storedId = `${context.owner}:${member.id}`;
+        const encrypt = (value: string) => encryptCrewField(context.owner, storedId, "name", value);
+        // ../../../../docs/full-user-journey-test-plan.md#uj-15-11-01
+        const legacy = encrypt(encrypt(member.name));
+        await db.query(`update crew_members set name = ${db.placeholder(1)} where id = ${db.placeholder(2)}`, [legacy, storedId]);
+        const opened = (await db.readLogbook()).sheets[0].crew[0];
+        expect(opened).toMatchObject({ id: member.id, name: member.name });
+        // ../../../../docs/full-user-journey-test-plan.md#uj-15-11-02
+        const profile = (await db.readLogbook()).crewMembers.find(candidate => candidate.id === member.id);
+        if (!profile) throw new Error("Legacy crew profile missing after read");
+        await db.upsertCrewMember({ ...profile, nationality: "Swiss" });
+        expect((await db.readLogbook()).sheets[0].crew[0]).toMatchObject({ id: member.id, name: member.name, nationality: "Swiss" });
+        const { rows: [{ name: stored }] } = await db.query<{ name: string }>(`select name from crew_members where id = ${db.placeholder(1)}`, [storedId]);
+        expect(decryptCrewField(context.owner, storedId, "name", stored)).toBe(member.name);
+        // AES-GCM preserves payload length, so a second serialized envelope would be longer.
+        expect(Buffer.from(parseCrewEncryptionEnvelope(stored).ct, "base64").length).toBe(Buffer.byteLength(member.name));
+      } finally { await context.cleanup(); }
+    });
+
+    // ../../../../docs/full-user-journey-test-plan.md#uj-15-03-02
+    it("UJ-15-03-02 replaces and removes crew assignments without retaining old rows or affecting another owner", async () => {
       const context = await setup();
       const member = (id: string) => ({ id, name: id, nationality: "", role: "Crew", embarkationDateTime: "", embarkationPosition: "", disembarkationDateTime: "", disembarkationPosition: "" });
       try {
         const db = context.database;
-        const first = member("first"), second = member("second");
-        await db.upsertCrewMember(first);
-        await db.upsertCrewMember(second);
+        const first = member("first"), second = member("second"), third = member("third");
+        for (const crew of [first, second, third]) await db.upsertCrewMember(crew);
         const created = (await db.upsertLogSheet({ ...sheet([]), crew: [first, second] }))!;
-        const reordered = (await db.upsertLogSheet({ ...created, crew: [...created.crew].reverse() }))!;
-        expect(reordered.crew.map(crew => crew.id)).toEqual(["second", "first"]);
 
         db.forUser(context.other);
         await db.upsertBoat({ ...context.boat, revision: undefined });
         await db.upsertCrewMember(first);
         await db.upsertLogSheet({ ...sheet([]), crew: [first] });
+        const otherAssignments = (await db.readLogbook()).sheets[0].crew;
 
         db.forUser(context.owner);
-        const removed = (await db.upsertLogSheet({ ...reordered, crew: reordered.crew.filter(crew => crew.id === "first") }))!;
-        expect(removed.crew.map(crew => crew.id)).toEqual(["first"]);
-        const empty = (await db.upsertLogSheet({ ...removed, crew: [] }))!;
+        const replaced = (await db.upsertLogSheet({ ...created, crew: [third, first] }))!;
+        expect((await db.readLogbook()).sheets[0].crew.map(crew => crew.id)).toEqual(["third", "first"]);
+        expect((await db.forUser(context.other).readLogbook()).sheets[0].crew).toEqual(otherAssignments);
+
+        db.forUser(context.owner);
+        const empty = (await db.upsertLogSheet({ ...replaced, crew: [] }))!;
         expect(empty.crew).toEqual([]);
         expect((await db.readLogbook()).sheets[0].crew).toEqual([]);
-        expect((await db.readLogbook()).crewMembers.map(crew => crew.id)).toEqual(expect.arrayContaining(["first", "second"]));
-        db.forUser(context.other);
-        expect((await db.readLogbook()).sheets[0].crew.map(crew => crew.id)).toEqual(["first"]);
+        expect((await db.readLogbook()).crewMembers.map(crew => crew.id)).toEqual(expect.arrayContaining(["first", "second", "third"]));
+        expect((await db.forUser(context.other).readLogbook()).sheets[0].crew).toEqual(otherAssignments);
       } finally { await context.cleanup(); }
     });
 

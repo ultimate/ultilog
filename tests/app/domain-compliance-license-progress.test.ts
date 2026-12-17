@@ -53,6 +53,19 @@ describe("calculateLicenseProgress", () => {
     }
   });
 
+  // ../../docs/full-user-journey-test-plan.md#uj-15-09-02
+  it("UJ-15-09-02 counts motor miles on sailing vessels and excludes sailing miles on motor vessels", () => {
+    const req = complianceCatalog.licenses.find(license => license.id === "ch-hochseeausweis-sail")!
+      .requirements.find(requirement => requirement.id === "ch-7-a-2-1")!;
+    const boats = [{ id: "sail", type: "sail" }, { id: "motor", type: "motor" }] as Boat[];
+    const sheets = [
+      { ...sheet("2026-01-01", 0, 4), boatId: "sail" },
+      { ...sheet("2026-01-02", 7, 0), boatId: "motor" },
+    ];
+    const [result] = calculateLicenseProgress([req], sheets, [], "2026-01-01", new Date("2026-02-01"), boats);
+    expect(result.achievedValue).toBe(4);
+  });
+
   it.each([
     ["ch-hochseeausweis-sail", "ch-7-a-2-2", "sail", 700],
     ["ch-hochseeausweis-motor", "ch-7-b-2-2", "motor", 400],

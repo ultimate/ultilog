@@ -38,6 +38,24 @@ and final response; do not describe unexecuted tests as passing. CI E2E checks
 must pass before merging. Agent instruction changes are not public changelog
 entries.
 
+Features that belong to or substantially extend the full user journey must
+update both the [journey test plan](docs/full-user-journey-test-plan.md) and the
+automated user journey tests in the same PR. Keep the expected results and
+test levels current. See [issue #492](https://github.com/ultimate/ultilog/issues/492).
+
+Every automated user journey test must reference the matching case and step IDs
+in its source. Use a relative path to the test plan with the exact anchor beside
+the corresponding test or assertion, for example
+`../../docs/full-user-journey-test-plan.md#uj-11-03-02` from a file in
+`tests/e2e/`. For tests covering multiple steps, put each reference next to
+the action or assertion it describes. Verify that the links resolve when
+adding or updating tests.
+
+When a PR adds, changes, or removes full user journey tests, explicitly notify
+the PR reviewer in the PR description. Call out the affected scenarios and link
+to the changed test files and relevant plan steps so the reviewer can assess
+the coverage. Update this notice when later commits change the journey tests.
+
 ## Pull requests
 
 Agents must include issue links in the pull request description whenever the
@@ -64,6 +82,26 @@ Agents must also add a label identifying the agent to every PR they create
 the conversation. Use the user's known GitHub identity from the conversation
 or authenticated account; if that identity is unclear, ask the user for their
 GitHub username. Preserve any existing labels and assignees when updating a PR.
+
+Every PR description must include an acceptance-test checklist for the
+approver in addition to automated validation results. Give each check enough
+detail to execute it, including relevant setup, actions and expected results.
+Cover changed behavior and relevant failure paths. For documentation-only
+changes, specify what the approver should inspect and what the documents should
+say. See [issue #492](https://github.com/ultimate/ultilog/issues/492) and the
+manual validation checklist in [PR #493](https://github.com/ultimate/ultilog/pull/493).
+
+Every closed PR and issue must have a milestone. Before closing or merging
+a PR, verify it has a milestone and check each issue the PR will close.
+Before closing an issue directly, verify its milestone as well. Use the applicable existing
+milestone when it is clear. If unsure, ask the user which milestone to assign
+before closing the issue or merging or closing the PR.
+
+For every issue a PR closes, document the implemented solution in the issue
+itself before closure. Add an issue comment or update its description with the
+chosen approach, where it was implemented, and a link to the PR and relevant
+validation. Preserve the original issue context. See
+[issue #469](https://github.com/ultimate/ultilog/issues/469).
 
 ## Changelog
 

@@ -38,8 +38,17 @@ export class SqliteLogbookDatabase extends LogbookDatabase {
   protected async withTransaction<T>(operation: (database: LogbookDatabase) => Promise<T>) {
     return this.serializeTransaction(async () => {
       const db = await this.getDb();
-      try { db.run("begin"); const result = await operation(this); db.run("commit"); await this.persist(); return result; }
-      catch (error) { db.run("rollback"); throw error; }
+      db.run("begin");
+      let result: T;
+      try {
+        result = await operation(this);
+        db.run("commit");
+      } catch (error) {
+        db.run("rollback");
+        throw error;
+      }
+      await this.persist();
+      return result;
     });
   }
 
@@ -93,7 +102,10 @@ export class SqliteLogbookDatabase extends LogbookDatabase {
 
   private async persist() {
     const db = await this.getDb();
-    await writeFile(this.databasePath, Buffer.from(db.export()));
+    const bytes = db.export();
+    // sql.js reopens the connection on export, resetting connection pragmas.
+    db.run("pragma foreign_keys = on");
+    await writeFile(this.databasePath, Buffer.from(bytes));
   }
 
   private async insertSqliteLogbook(logbook: PersistedLogbook) {
