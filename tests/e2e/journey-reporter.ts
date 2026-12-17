@@ -122,10 +122,12 @@ export default class JourneyReporter implements Reporter {
     for (const [id, status] of live) count(`OPENAI/'${id.split("/")[0]}'/`, status);
 
     const width = Math.max(4, ...Array.from(groups.keys(), id => id.length));
+    const separator = `${"-".repeat(width)} | ----- | ------ | ------ | -------`;
     const rows = ["", `${"Test".padEnd(width)} | Cases | PASSED | FAILED | SKIPPED`,
-      `${"-".repeat(width)} | ----- | ------ | ------ | -------`];
+      separator];
     const sortedGroups = [...groups].sort(([left], [right]) => left.localeCompare(right));
     for (const [id, counts] of [...sortedGroups, ["TOTAL", totals] as const]) {
+      if (id === "TOTAL") rows.push(separator);
       const total = counts.PASSED + counts.FAILED + counts.SKIPPED;
       const columns = [
         id.padEnd(width),
