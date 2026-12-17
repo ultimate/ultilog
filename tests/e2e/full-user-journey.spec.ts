@@ -84,28 +84,39 @@ const journeySteps = {
 type JourneyStep = keyof typeof journeySteps;
 type JourneyStatus = "PASSED" | "FAILED" | "SKIPPED";
 
-function logJourneyStep(step: JourneyStep, status: JourneyStatus, reason = "") {
-  const { title, planIds } = journeySteps[step];
-  console.log(`[User journey] ${status} ${title} [${planIds}]${reason}`);
+function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
+  const cases = new Map<string, JourneyStatus[]>();
+  for (const step of Object.keys(journeySteps) as JourneyStep[]) {
+    const caseIds = new Set(journeySteps[step].planIds.split(", ").map(id => id.slice(0, -3)));
+    for (const id of caseIds) {
+      const statuses = cases.get(id) ?? [];
+      statuses.push(outcomes.get(step) ?? "SKIPPED");
+      cases.set(id, statuses);
+    }
+  }
+
+  for (const [id, statuses] of cases) {
+    const status = statuses.includes("FAILED") ? "FAILED" : statuses.includes("SKIPPED") ? "SKIPPED" : "PASSED";
+    console.log(`${id} ${status}`);
+  }
 }
 
 test("registers, verifies, logs a passage, shares it and removes the share on deletion", async ({ page, browser }, testInfo) => {
   test.setTimeout(300_000);
-  const remaining = new Set(Object.keys(journeySteps) as JourneyStep[]);
+  const outcomes = new Map<JourneyStep, JourneyStatus>();
   async function runStep<T>(step: JourneyStep, action: () => Promise<T>): Promise<T> {
-    remaining.delete(step);
     const errorCount = testInfo.errors.length;
     let status: JourneyStatus = "FAILED";
     try {
       const result = await test.step(journeySteps[step].title, action);
       if (testInfo.errors.length === errorCount) {
         status = "PASSED";
-      } else if (remaining.size > 0) {
+      } else if (outcomes.size + 1 < Object.keys(journeySteps).length) {
         throw new Error(`Stopping the user journey after failed assertions in ${journeySteps[step].title}`);
       }
       return result;
     } finally {
-      logJourneyStep(step, status);
+      outcomes.set(step, status);
     }
   }
 
@@ -371,8 +382,6 @@ test("registers, verifies, logs a passage, shares it and removes the share on de
       await visitor.close();
     }
   } finally {
-    for (const step of remaining) {
-      logJourneyStep(step, "SKIPPED", " (journey stopped before this phase)");
-    }
+    logJourneyCases(outcomes);
   }
 });
