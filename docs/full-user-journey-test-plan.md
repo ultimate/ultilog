@@ -10,6 +10,13 @@ Each table row is one executable step with a checkpoint before moving on. For fo
 
 Use the individual row IDs in Playwright `test.step` labels or test names. Link to the matching lowercase fragment, for example `docs/full-user-journey-test-plan.md#uj-08-03-02` for applying a merge. The original anchors, such as `#uj-08-03`, still point to the first step of each procedure. Preserve IDs when editing or moving steps.
 
+The Playwright summary counts every case anchor in this plan under its UJ group.
+A case fails if a linked result fails. It passes when its case-level test passes
+or every documented step has a passing result. Cases with missing or skipped
+results count as skipped. Use exact case or step IDs in Vitest and Playwright
+test titles so the summary can include those results. Live OpenAI scanner
+fixtures are counted by fixture folder using the Vitest report.
+
 ## Test environment and fixtures
 
 - Start the app with the existing [Playwright configuration](../playwright.config.ts) and a disposable SQLite database. Use an isolated database per run and keep PostgreSQL mapping and cascade parity in database integration checks. Start with the existing `npm run test:e2e:ci` entry point.

@@ -4,6 +4,7 @@ const useBuiltApp = process.env.PLAYWRIGHT_USE_BUILT_APP === "true";
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  reporter: [[process.env.CI ? "dot" : "list"], ["./tests/e2e/journey-reporter.ts"]],
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
