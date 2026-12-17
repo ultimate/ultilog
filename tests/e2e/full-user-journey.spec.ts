@@ -95,6 +95,8 @@ function logJourneyCases(outcomes: ReadonlyMap<JourneyStep, JourneyStatus>) {
     }
   }
 
+  // Start on a new line even when Playwright's dot reporter has printed progress.
+  console.log("");
   for (const [id, statuses] of cases) {
     const status = statuses.includes("FAILED") ? "FAILED" : statuses.includes("SKIPPED") ? "SKIPPED" : "PASSED";
     console.log(`${id} ${status}`);
